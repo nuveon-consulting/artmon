@@ -8,7 +8,7 @@ artmon is a single Electron desktop application written in TypeScript. It guides
 
 This is a personal monitoring system for the account owner’s own ART membership. It is not affiliated with Australian Retirement Trust.
 
-Discovered Member Online authentication and read APIs are documented in [`docs/art-member-portal.md`](docs/art-member-portal.md).
+Discovered Member Online authentication and read APIs are documented in [`docs/art-member-portal.md`](docs/art-member-portal.md). The contributions ledger is documented in [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md).
 
 ## What it tracks
 
@@ -162,6 +162,7 @@ Implementation follows this layout:
 artmon/
   README.md
   AGENTS.md
+  CONTRIBUTIONS.md             # Contributions ledger, classification, and storage
   GitVersion.yml               # Automatic semantic versions for packaged builds
   .github/workflows/
     build.yml                  # macOS Apple Silicon and Windows Electron builds
@@ -228,7 +229,7 @@ GitHub Actions builds installable Electron artifacts for macOS on Apple Silicon 
 - macOS: `.dmg` and `.zip` for `arm64`, built on an Apple Silicon runner
 - Windows: NSIS installer `.exe` and `.zip` for `x64`
 
-The workflow runs on pushes to `master` and `main`, on pull requests, and when started manually. GitVersion calculates the build version from git history, starting at `0.1.0`, and stamps that version into the packaged app and artifact names. Successful `master` and `main` builds are published to [GitHub Releases](https://github.com/nuveon-consulting/artmon/releases/latest). Pull-request builds stay on the workflow run as Actions artifacts. These CI builds are unsigned.
+The workflow runs on pushes to `master` and `main`, and on pull requests, when application code, tests, packaging, GitVersion, or the workflow itself change. Documentation and other non-code changes do not start a build. The workflow can also be started manually. GitVersion calculates the build version from git history, starting at `0.1.0`, and stamps that version into the packaged app and artifact names. Successful `master` and `main` builds are published to [GitHub Releases](https://github.com/nuveon-consulting/artmon/releases/latest). Pull-request builds stay on the workflow run as Actions artifacts. These CI builds are unsigned.
 
 Local packaging uses the same electron-builder configuration:
 
