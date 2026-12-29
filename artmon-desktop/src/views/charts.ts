@@ -73,18 +73,279 @@ export function renderCharts(charts: HistoryCharts): string {
         charts.rbaAdjustedTrends,
         "swatch-cpi-trend",
       )}
-      ${renderChart(
-        "account-movements-chart",
-        "Fees, contributions and tax",
-        [
-          { name: "Fees", swatch: "swatch-fee", points: charts.fees, kind: "bar" },
-          { name: "Contributions", swatch: "swatch-contrib", points: charts.contributions, kind: "bar" },
-          { name: "Tax", swatch: "swatch-tax", points: charts.tax, kind: "bar" },
-        ],
-        "Account fees, contributions, and contributions tax stay as separate bars. These cash movements are not part of the unit-price series.",
-      )}
+      ${renderMovementsChart(charts)}
     </div>
   `;
+}
+
+function renderMovementsChart(charts: HistoryCharts): string {
+  const series: DrawnSeries[] = [
+    { name: "Fees", swatch: "swatch-fee", points: charts.fees, kind: "bar" },
+    { name: "Contributions", swatch: "swatch-contrib", points: charts.contributions, kind: "bar" },
+    { name: "Tax", swatch: "swatch-tax", points: charts.tax, kind: "bar" },
+  ];
+  const visible = series.filter((item) => item.points.length > 0);
+  const dates = uniqueDates(visible);
+  const note =
+    "Account fees, contributions, and contributions tax stay as separate bars. Each series uses its own scale so the amounts stay readable. These cash movements are not part of the unit-price series.";
+  if (dates.length === 0) {
+    return `
+      <figure class="chart" id="account-movements-chart">
+        <figcaption>Fees, contributions and tax</figcaption>
+        <p class="chart-note">${escapeHtml(note)}</p>
+        <p class="chart-empty">No chart data in this range.</p>
+      </figure>
+    `;
+  }
+  const width = WIDTH;
+  const pad = { top: 10, right: 20, bottom: 42, left: 88 };
+  const panelHeight = 112;
+  const panelGap = 22;
+  const height = pad.top + visible.length * panelHeight + (visible.length - 1) * panelGap + pad.bottom;
+  const innerWidth = width - pad.left - pad.right;
+  const xInset = 18;
+  const xFor = (date: string): number => movementX(date, dates, pad.left, innerWidth, xInset);
+  const barWidth = movementBarWidth(dates, pad.left, innerWidth, xInset);
+  const panels = visible
+    .map((item, index) => {
+      const top = pad.top + index * (panelHeight + panelGap);
+      return drawMovementPanel(item, top, panelHeight, pad, width, xFor, barWidth);
+    })
+    .join("");
+  const xLabels = monthAxisLabels(dates, xFor, height - 14);
+  const legend = visible
+    .map(
+      (item) =>
+        `<span class="chart-legend-item"><i class="bar ${item.swatch}"></i>${escapeHtml(item.name)}</span>`,
+    )
+    .join("");
+  return `
+    <figure class="chart" id="account-movements-chart">
+      <figcaption>Fees, contributions and tax</figcaption>
+      <p class="chart-note">${escapeHtml(note)}</p>
+      <div class="chart-legend">${legend}</div>
+      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Fees, contributions and tax">
+        ${panels}
+        ${xLabels}
+      </svg>
+      <div class="chart-tooltip" hidden></div>
+    </figure>
+  `;
+}
+
+function drawMovementPanel(
+  series: DrawnSeries,
+  top: number,
+  panelHeight: number,
+  pad: { top: number; right: number; bottom: number; left: number },
+  width: number,
+  xFor: (date: string) => number,
+  barWidth: number,
+): string {
+  const amounts = series.points.map((point) => plotNumber(point.amount));
+  const rawMin = Math.min(0, ...amounts);
+  const rawMax = Math.max(0, ...amounts);
+  const span = rawMax - rawMin || 1;
+  const min = rawMin < 0 ? rawMin - span * 0.08 : 0;
+  const max = rawMax > 0 ? rawMax + span * 0.08 : 0;
+  const plotSpan = max - min || 1;
+  const plotTop = top + 18;
+  const plotBottom = top + panelHeight;
+  const plotHeight = plotBottom - plotTop;
+  const yFor = (amount: number): number => plotTop + ((max - amount) / plotSpan) * plotHeight;
+  const zeroY = yFor(0);
+  const ticks = axisTicks(min, max);
+  const grid = ticks
+    .map((tick) => {
+      const y = yFor(tick);
+      return `
+        <line class="chart-grid" x1="${pad.left}" y1="${y}" x2="${width - pad.right}" y2="${y}"></line>
+        <text x="${pad.left - 8}" y="${y + 4}" text-anchor="end">${escapeHtml(formatAxisMoney(tick))}</text>
+      `;
+    })
+    .join("");
+  const bars = series.points
+    .map((point) => {
+      const value = plotNumber(point.amount);
+      const y = yFor(value);
+      const barTop = Math.min(y, zeroY);
+      const height = Math.max(value === 0 ? 0 : 3, Math.abs(zeroY - y));
+      const x = xFor(point.date) - barWidth / 2;
+      return `<rect class="chart-bar ${series.swatch}" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(pointLabel(series.name, point))}" x="${x}" y="${barTop}" width="${barWidth}" height="${height}"></rect>`;
+    })
+    .join("");
+  return `
+    <text class="chart-panel-label" x="${pad.left}" y="${top + 12}">${escapeHtml(series.name)}</text>
+    ${grid}
+    <line class="chart-axis" x1="${pad.left}" y1="${plotTop}" x2="${pad.left}" y2="${plotBottom}"></line>
+    <line class="chart-zero" x1="${pad.left}" y1="${zeroY}" x2="${width - pad.right}" y2="${zeroY}"></line>
+    ${bars}
+  `;
+}
+
+function movementX(
+  date: string,
+  dates: string[],
+  left: number,
+  innerWidth: number,
+  inset: number,
+): number {
+  if (dates.length === 1) {
+    return left + innerWidth / 2;
+  }
+  const index = Math.max(0, dates.indexOf(date));
+  return left + inset + (index / (dates.length - 1)) * (innerWidth - inset * 2);
+}
+
+function movementBarWidth(
+  dates: string[],
+  left: number,
+  innerWidth: number,
+  inset: number,
+): number {
+  if (dates.length <= 1) {
+    return 16;
+  }
+  const slot = (innerWidth - inset * 2) / (dates.length - 1);
+  return Math.max(8, Math.min(16, slot * 0.62));
+}
+
+function monthAxisLabels(dates: string[], xFor: (date: string) => number, y: number): string {
+  const ticks = spacedMonthTicks(monthTicks(dates), dates, xFor);
+  const showYearAlways = dates[0].slice(0, 4) !== dates[dates.length - 1].slice(0, 4);
+  return ticks
+    .map((tick, index) => {
+      const previousYear = index === 0 ? "" : ticks[index - 1].slice(0, 4);
+      const showYear = showYearAlways || index === 0 || index === ticks.length - 1 || tick.slice(0, 4) !== previousYear;
+      return `<text x="${xFor(tick)}" y="${y}" text-anchor="middle">${escapeHtml(formatMonthLabel(tick, showYear))}</text>`;
+    })
+    .join("");
+}
+
+function spacedMonthTicks(
+  ticks: string[],
+  dates: string[],
+  xFor: (date: string) => number,
+): string[] {
+  if (ticks.length <= 2) {
+    return ticks;
+  }
+  const showYearAlways = dates[0].slice(0, 4) !== dates[dates.length - 1].slice(0, 4);
+  const kept: string[] = [ticks[0]];
+  for (let index = 1; index < ticks.length - 1; index += 1) {
+    const tick = ticks[index];
+    const previous = kept[kept.length - 1];
+    const previousYear = kept.length === 1 ? "" : kept[kept.length - 2].slice(0, 4);
+    const previousLabel = formatMonthLabel(
+      previous,
+      showYearAlways || kept.length === 1 || previous.slice(0, 4) !== previousYear,
+    );
+    const label = formatMonthLabel(tick, showYearAlways || tick.slice(0, 4) !== previous.slice(0, 4));
+    const needed = (previousLabel.length + label.length) * 3.6 + 8;
+    if (xFor(tick) - xFor(previous) >= needed) {
+      kept.push(tick);
+    }
+  }
+  const last = ticks[ticks.length - 1];
+  const previous = kept[kept.length - 1];
+  const lastLabel = formatMonthLabel(last, true);
+  const previousLabel = formatMonthLabel(previous, kept.length === 1 || showYearAlways);
+  const needed = (previousLabel.length + lastLabel.length) * 3.6 + 8;
+  if (xFor(last) - xFor(previous) < needed && kept.length > 1) {
+    kept.pop();
+  }
+  kept.push(last);
+  return kept;
+}
+
+function monthTicks(dates: string[]): string[] {
+  const ticks: string[] = [];
+  let lastMonth = "";
+  for (const date of dates) {
+    const month = date.slice(0, 7);
+    if (month !== lastMonth) {
+      ticks.push(date);
+      lastMonth = month;
+    }
+  }
+  const last = dates[dates.length - 1];
+  if (ticks[ticks.length - 1] !== last) {
+    if (ticks[ticks.length - 1]?.slice(0, 7) === last.slice(0, 7)) {
+      ticks[ticks.length - 1] = last;
+    } else {
+      ticks.push(last);
+    }
+  }
+  const kept: string[] = [];
+  for (const tick of ticks) {
+    const previous = kept[kept.length - 1];
+    if (previous && dates.indexOf(tick) - dates.indexOf(previous) < 2 && tick !== last) {
+      continue;
+    }
+    kept.push(tick);
+  }
+  if (kept.length >= 2) {
+    const lastKept = kept[kept.length - 1];
+    const previous = kept[kept.length - 2];
+    if (dates.indexOf(lastKept) - dates.indexOf(previous) < 2) {
+      kept.splice(kept.length - 2, 1);
+    }
+  }
+  if (kept.length > 12) {
+    const step = Math.ceil((kept.length - 2) / 10);
+    return kept.filter((_, index) => index === 0 || index === kept.length - 1 || index % step === 0);
+  }
+  return kept;
+}
+
+function axisTicks(min: number, max: number): number[] {
+  const span = max - min || 1;
+  const raw = span / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  const residual = raw / magnitude;
+  const nice = residual <= 1 ? 1 : residual <= 2 ? 2 : residual <= 5 ? 5 : 10;
+  const step = nice * magnitude;
+  const ticks: number[] = [];
+  const start = Math.ceil((min - step * 1e-9) / step) * step;
+  for (let value = start; value <= max + step * 1e-9; value += step) {
+    ticks.push(Number(value.toFixed(8)));
+  }
+  if (!ticks.some((tick) => Math.abs(tick) < step * 1e-9)) {
+    ticks.push(0);
+  }
+  if (max > 0 && !ticks.some((tick) => tick > 0)) {
+    ticks.push(niceTickWithin(max));
+  }
+  if (min < 0 && !ticks.some((tick) => tick < 0)) {
+    ticks.push(-niceTickWithin(-min));
+  }
+  return [...new Set(ticks)].sort((left, right) => left - right);
+}
+
+function niceTickWithin(limit: number): number {
+  const magnitude = 10 ** Math.floor(Math.log10(Math.max(limit, 1e-9)));
+  const residual = limit / magnitude;
+  const nice = residual >= 5 ? 5 : residual >= 2 ? 2 : 1;
+  return nice * magnitude;
+}
+
+function formatAxisMoney(value: number): string {
+  const absolute = Math.abs(value);
+  const digits = absolute >= 100 ? 0 : absolute >= 10 ? 0 : absolute === 0 ? 0 : 1;
+  const formatted = absolute.toLocaleString("en-AU", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: digits,
+  });
+  if (value < 0) {
+    return `-$${formatted}`;
+  }
+  return `$${formatted}`;
+}
+
+function formatMonthLabel(date: string, showYear: boolean): string {
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const month = months[Number(date.slice(5, 7)) - 1] ?? date;
+  return showYear ? `${month} ${date.slice(0, 4)}` : month;
 }
 
 export function bindCharts(): void {
@@ -278,7 +539,8 @@ function nearestPoint(svg: SVGSVGElement, event: MouseEvent): { date: string; la
     return null;
   }
   const bounds = svg.getBoundingClientRect();
-  const x = ((event.clientX - bounds.left) / bounds.width) * WIDTH;
+  const viewWidth = svg.viewBox.baseVal.width || WIDTH;
+  const x = ((event.clientX - bounds.left) / bounds.width) * viewWidth;
   let best: SVGElement | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (const mark of marks) {

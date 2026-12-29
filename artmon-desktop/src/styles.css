@@ -95,9 +95,25 @@ th, td {
   stroke-width: 1;
 }
 
+.chart-grid {
+  stroke: #ece6db;
+  stroke-width: 1;
+}
+
+.chart-zero {
+  stroke: #b7ad9d;
+  stroke-width: 1.25;
+}
+
+.chart-panel-label {
+  fill: #3f3a33;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .chart text {
   fill: #5c564c;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .chart-legend {
@@ -120,6 +136,10 @@ th, td {
   height: 10px;
   border-radius: 999px;
   display: inline-block;
+}
+
+.chart-legend-item i.bar {
+  border-radius: 2px;
 }
 
 .chart-legend-item i.trend {
