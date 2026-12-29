@@ -2,14 +2,15 @@ import path from "node:path";
 import { app, BrowserWindow, ipcMain } from "electron";
 import { AuthSession } from "./auth.js";
 import { refreshHeldUnitPrices } from "./collect.js";
-import { refreshCpi } from "./cpi.js";
 import { ArtmonDb } from "./db.js";
+import { refreshPublicMarketHistory } from "./public-history.js";
 import { defaultRange, queryHistory } from "./query.js";
 import type { HistoryQuery } from "./types.js";
 
 let db: ArtmonDb | null = null;
 let auth: AuthSession | null = null;
 let range = defaultRange();
+let publicHistoryError = "";
 
 function databasePath(): string {
   return path.join(app.getPath("userData"), "artmon.sqlite");
@@ -19,18 +20,14 @@ function currentView() {
   if (!db || !auth) {
     throw new Error("artmon is not ready");
   }
-  return queryHistory(db, range, auth.loginStep(), auth.isActive(), auth.lastError());
+  return queryHistory(db, range, auth.loginStep(), auth.isActive(), auth.lastError(), publicHistoryError);
 }
 
-async function refreshStoredCpi(): Promise<void> {
+async function refreshStoredPublicMarketHistory(): Promise<void> {
   if (!db) {
     return;
   }
-  try {
-    await refreshCpi(db, new Date().toISOString());
-  } catch {
-    // Existing SQLite history still opens if CPI tables are unavailable.
-  }
+  publicHistoryError = await refreshPublicMarketHistory(db, new Date().toISOString());
 }
 
 async function refreshStoredUnitPrices(): Promise<void> {
@@ -49,7 +46,7 @@ async function refreshStoredUnitPrices(): Promise<void> {
 }
 
 async function refreshPublicHistory(): Promise<void> {
-  await refreshStoredCpi();
+  await refreshStoredPublicMarketHistory();
   await refreshStoredUnitPrices();
 }
 
@@ -88,7 +85,7 @@ function registerIpc(): void {
     }
     const result = await auth.check();
     if (result.step === "authenticated") {
-      await refreshStoredCpi();
+      await refreshStoredPublicMarketHistory();
     }
     return result;
   });
@@ -101,7 +98,11 @@ function registerIpc(): void {
     } catch {
       // History still returns with collectionError set.
     }
-    await refreshStoredCpi();
+    await refreshStoredPublicMarketHistory();
+    return currentView();
+  });
+  ipcMain.handle("artmon:download-public-history", async () => {
+    await refreshStoredPublicMarketHistory();
     return currentView();
   });
 }

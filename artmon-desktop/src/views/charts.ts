@@ -47,7 +47,31 @@ export function renderCharts(charts: HistoryCharts): string {
             dashed: true,
           })),
         ],
-        "Each unit price is restated in current purchasing power using the latest CPI and the CPI in force on that date. Monthly CPI is used when it is available, and earlier dates use quarterly CPI. The dashed line is the starting CPI-adjusted unit price, so a rising line has outpaced inflation.",
+        "Each unit price is restated in current purchasing power using the latest CPI and the CPI in force on that date. Monthly CPI is used when it is available, and earlier dates use quarterly CPI. The red dashed line is the starting CPI-adjusted unit price, so a rising line has outpaced inflation. The green dashed trend line shows the fitted real growth, and the legend shows the effective annual rate from that gradient.",
+        charts.cpiAdjustedTrends,
+        "swatch-cpi-trend",
+      )}
+      ${renderChart(
+        "rba-unit-price-chart",
+        "RBA-rate-adjusted unit prices",
+        [
+          ...charts.rbaAdjustedUnitPrices.map((series) => ({
+            name: series.name,
+            swatch: "swatch-cpi-price",
+            points: series.points,
+            kind: "line" as const,
+          })),
+          ...charts.rbaBenchmarks.map((series) => ({
+            name: series.name,
+            swatch: "swatch-cpi-benchmark",
+            points: series.points,
+            kind: "line" as const,
+            dashed: true,
+          })),
+        ],
+        "Each unit price is restated against the RBA cash rate total return index, using the latest index and the index on that date. The red dashed line is the starting RBA-adjusted unit price, so a rising line has outpaced the cash rate. The green dashed trend line shows the fitted growth after that adjustment, and the legend shows the effective annual rate from that gradient.",
+        charts.rbaAdjustedTrends,
+        "swatch-cpi-trend",
       )}
       ${renderChart(
         "account-movements-chart",
@@ -94,6 +118,7 @@ function renderChart(
   series: DrawnSeries[],
   note = "",
   trends: UnitPriceTrend[] = [],
+  trendSwatch = "swatch-unit-trend",
 ): string {
   const dates = uniqueDates(series);
   if (dates.length === 0) {
@@ -102,7 +127,9 @@ function renderChart(
         ? "Daily unit prices are not stored yet. Sign in to collect them."
         : id === "cpi-unit-price-chart"
           ? "CPI-adjusted unit prices need stored unit prices and CPI history."
-          : "No chart data in this range.";
+          : id === "rba-unit-price-chart"
+            ? "RBA-rate-adjusted unit prices need stored unit prices and cash-rate history."
+            : "No chart data in this range.";
     return `
       <figure class="chart" id="${id}">
         <figcaption>${escapeHtml(title)}</figcaption>
@@ -136,7 +163,7 @@ function renderChart(
   const zeroY = yFor(includeZero ? "0" : minAmount);
   const barSeries = series.filter((item) => item.kind === "bar" && item.points.length > 0);
   const marks = series.map((item) => drawSeries(item, dates, xFor, yFor, zeroY, innerWidth, barSeries)).join("");
-  const trendMarks = trends.map((trend) => drawTrend(trend, "swatch-unit-trend", xFor, yFor)).join("");
+  const trendMarks = trends.map((trend) => drawTrend(trend, trendSwatch, xFor, yFor)).join("");
   const labelledDates = axisDates(dates);
   const xLabels = labelledDates
     .map((date) => {
@@ -153,7 +180,7 @@ function renderChart(
       ),
     ...trends.map(
       (trend) =>
-        `<span class="chart-legend-item"><i class="trend swatch-unit-trend"></i>${escapeHtml(trend.name)} trend ${escapeHtml(trend.annualRatePercent)}% p.a.</span>`,
+        `<span class="chart-legend-item"><i class="trend ${trendSwatch}"></i>${escapeHtml(trend.name)} trend ${escapeHtml(trend.annualRatePercent)}% p.a.</span>`,
     ),
   ].join("");
   return `

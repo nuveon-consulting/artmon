@@ -4,6 +4,7 @@ import {
   ACCOUNTS_PATH,
   CONTRIBUTIONS_PATH,
   DASHBOARD_PATH,
+  HISTORY_START,
   INVESTMENT_DETAILS_PATH,
   INVESTMENT_PATH,
   KEEP_ALIVE_PATH,
@@ -11,7 +12,8 @@ import {
   TRANSACTION_SUMMARY_PATH,
   TRANSACTION_TYPE_CODES,
   collectionWindow,
-  currentFinancialYear,
+  financialYearWindow,
+  financialYearsFrom,
   transactionDetailsRequest,
 } from "./urls.js";
 import { memberNumberFromPayloads, parseJsonPayload, snapshotFromPayloads } from "./parse-json.js";
@@ -26,7 +28,7 @@ export interface SnapshotPayloads {
 }
 
 export interface CollectedPayloads extends SnapshotPayloads {
-  contributions: unknown;
+  contributions: unknown[];
   transactionSummary: unknown;
   transactions: SourceTransaction[];
   transactionError: string;
@@ -54,7 +56,7 @@ export function isKeepAliveSuccess(text: string): boolean {
 async function collectSnapshotPayloads(page: PortalPage): Promise<SnapshotPayloads> {
   const dashboard = await getJson(page, `${MEMBER_ORIGIN}${DASHBOARD_PATH}`, "dashboard");
   const accounts = await getJson(page, `${MEMBER_ORIGIN}${ACCOUNTS_PATH}`, "accounts");
-  const investment = await getJson(page, `${MEMBER_ORIGIN}${INVESTMENT_PATH}`, "investment");
+  const investment = await getInvestment(page);
   const investmentDetails = await getJson(
     page,
     `${MEMBER_ORIGIN}${INVESTMENT_DETAILS_PATH}`,
@@ -63,13 +65,23 @@ async function collectSnapshotPayloads(page: PortalPage): Promise<SnapshotPayloa
   return { dashboard, accounts, investment, investmentDetails };
 }
 
+async function getInvestment(page: PortalPage): Promise<unknown> {
+  try {
+    return await getJson(page, `${MEMBER_ORIGIN}${INVESTMENT_PATH}`, "investment");
+  } catch {
+    await page.goto(`${MEMBER_ORIGIN}/your-account/investments`);
+    try {
+      return await getJson(page, `${MEMBER_ORIGIN}${INVESTMENT_PATH}`, "investment");
+    } catch {
+      // Holdings can still be read from investment details if this payload is HTML.
+      return {};
+    }
+  }
+}
+
 export async function collectPortalData(page: PortalPage): Promise<CollectedPayloads> {
   const snapshot = await collectSnapshotPayloads(page);
-  const contributions = await getJson(
-    page,
-    `${MEMBER_ORIGIN}${CONTRIBUTIONS_PATH}?financialYear=${currentFinancialYear()}`,
-    "contributions",
-  ).catch(() => ({}));
+  const contributions = await collectContributionSummaries(page);
 
   let transactionSummary: unknown = {};
   const transactions: SourceTransaction[] = [];
@@ -105,16 +117,7 @@ export async function collectPortalData(page: PortalPage): Promise<CollectedPayl
 
     for (const typeCode of TRANSACTION_TYPE_CODES) {
       try {
-        const request = transactionDetailsRequest({
-          fromDate: window.fromDate,
-          toDate,
-          typeCode,
-        });
-        const html = await postText(page, request.url, request.body);
-        if (!/<table/i.test(html) && /validation-summary-errors/i.test(html)) {
-          throw new Error(`ART transaction history rejected ${typeCode}`);
-        }
-        transactions.push(...parseTransactionHtml(html, typeCode));
+        transactions.push(...(await collectTypeHistory(page, typeCode, window.fromDate, toDate)));
       } catch (error) {
         transactionError = safeStepError(`transaction HTML ${typeCode}`, error);
       }
@@ -132,10 +135,78 @@ export async function collectPortalData(page: PortalPage): Promise<CollectedPayl
   };
 }
 
+async function collectContributionSummaries(page: PortalPage): Promise<unknown[]> {
+  const summaries: unknown[] = [];
+  for (const financialYear of financialYearsFrom(HISTORY_START)) {
+    try {
+      summaries.push(
+        await getJson(
+          page,
+          `${MEMBER_ORIGIN}${CONTRIBUTIONS_PATH}?financialYear=${financialYear}`,
+          "contributions",
+        ),
+      );
+    } catch {
+      continue;
+    }
+  }
+  return summaries;
+}
+
+async function collectTypeHistory(
+  page: PortalPage,
+  typeCode: string,
+  fromDate: string,
+  toDate: string,
+): Promise<SourceTransaction[]> {
+  const full = await readTypeHistory(page, typeCode, fromDate, toDate);
+  if (!full.rejected) {
+    return full.rows;
+  }
+  const rows: SourceTransaction[] = [];
+  let consecutiveRejects = 0;
+  for (const financialYear of financialYearsFrom(fromDate)) {
+    const window = financialYearWindow(financialYear);
+    const yearFrom = window.fromDate < fromDate ? fromDate : window.fromDate;
+    const yearTo = window.toDate > toDate ? toDate : window.toDate;
+    if (yearFrom > yearTo) {
+      continue;
+    }
+    const year = await readTypeHistory(page, typeCode, yearFrom, yearTo);
+    if (year.rejected) {
+      consecutiveRejects += 1;
+      if (consecutiveRejects >= 2) {
+        break;
+      }
+      continue;
+    }
+    consecutiveRejects = 0;
+    rows.push(...year.rows);
+  }
+  if (rows.length === 0) {
+    throw new Error(`ART transaction history rejected ${typeCode}`);
+  }
+  return rows;
+}
+
+async function readTypeHistory(
+  page: PortalPage,
+  typeCode: string,
+  fromDate: string,
+  toDate: string,
+): Promise<{ rejected: boolean; rows: SourceTransaction[] }> {
+  const request = transactionDetailsRequest({ fromDate, toDate, typeCode });
+  const html = await postText(page, request.url, request.body);
+  if (!/<table/i.test(html) && /validation-summary-errors/i.test(html)) {
+    return { rejected: true, rows: [] };
+  }
+  return { rejected: false, rows: parseTransactionHtml(html, typeCode) };
+}
+
 async function getJson(page: PortalPage, url: string, step: string): Promise<unknown> {
   const result = await page.fetch(url, {
     method: "GET",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
   });
   if (!result.ok) {
     throw new Error(`ART GET failed for ${pathOnly(url)}`);
@@ -143,8 +214,12 @@ async function getJson(page: PortalPage, url: string, step: string): Promise<unk
   try {
     return parseJsonPayload(result.text);
   } catch {
-    throw new Error(`${step} response was not JSON`);
+    throw new Error(`${step} response was ${payloadKind(result.text)}`);
   }
+}
+
+function payloadKind(text: string): string {
+  return text.trim().startsWith("<") ? "HTML" : "not JSON";
 }
 
 async function postJson(

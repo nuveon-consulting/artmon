@@ -1,4 +1,4 @@
-import type { HistoryQuery, HistoryView, LedgerRow } from "../../electron/types.js";
+import type { HistoryQuery, HistoryView, LedgerRow, PublicHistoryStatus, SeriesCoverage } from "../../electron/types.js";
 import { renderCharts } from "./charts.js";
 
 export function renderHistory(view: HistoryView, range: HistoryQuery): string {
@@ -11,6 +11,7 @@ export function renderHistory(view: HistoryView, range: HistoryQuery): string {
         <button type="submit">Apply range</button>
       </form>
       ${view.collectionError ? `<p class="error">${escapeHtml(view.collectionError)}</p>` : ""}
+      ${renderPublicHistory(view.publicHistory)}
       ${renderSnapshot(view)}
       ${view.charts ? renderCharts(view.charts) : ""}
       ${renderLedger("Performance", view.performance)}
@@ -28,6 +29,34 @@ export function bindRange(onRange: (range: HistoryQuery) => Promise<void>): void
     const toDate = (document.getElementById("to-date") as HTMLInputElement).value;
     void onRange({ fromDate, toDate });
   });
+}
+
+export function bindPublicHistory(onDownload: () => Promise<void>): void {
+  document.getElementById("download-public-history")?.addEventListener("click", () => {
+    void onDownload();
+  });
+}
+
+function renderPublicHistory(status: PublicHistoryStatus): string {
+  return `
+    <h3>Public history</h3>
+    <p>CPI and RBA cash rates download from the Reserve Bank tables. This does not need an ART login.</p>
+    <ul>
+      <li>${coverageLine("Monthly CPI", status.cpiMonthly)}</li>
+      <li>${coverageLine("Quarterly CPI", status.cpiQuarterly)}</li>
+      <li>${coverageLine("Daily RBA cash rate", status.cashDaily)}</li>
+      <li>${coverageLine("Monthly RBA cash rate", status.cashMonthly)}</li>
+    </ul>
+    ${status.error ? `<p class="error">${escapeHtml(status.error)}</p>` : ""}
+    <button id="download-public-history" type="button">Download CPI and RBA history</button>
+  `;
+}
+
+function coverageLine(label: string, coverage: SeriesCoverage | null): string {
+  if (!coverage) {
+    return `${escapeHtml(label)}: not downloaded yet`;
+  }
+  return `${escapeHtml(label)}: ${coverage.count} observations from ${escapeHtml(coverage.fromDate)} to ${escapeHtml(coverage.toDate)}`;
 }
 
 function renderSnapshot(view: HistoryView): string {

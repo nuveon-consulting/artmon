@@ -3,10 +3,13 @@ import test from "node:test";
 import {
   cashFlowAdjustedPerformance,
   cpiAdjustedUnitPrices,
+  cashIndexOnOrBefore,
   cpiOnOrBefore,
   dailyTotals,
   historyCharts,
+  latestCashIndex,
   latestCpi,
+  rbaAdjustedUnitPrices,
   latestSnapshotsByBalanceDate,
   unitPricePerformance,
   unitPriceSeries,
@@ -129,6 +132,9 @@ test("offsets unit prices by historic and current CPI", () => {
   assert.equal(charts.cpiAdjustedUnitPrices[0]?.points[1]?.amount, "121");
   assert.equal(charts.cpiBenchmarks[0]?.points[0]?.amount, "110");
   assert.equal(charts.cpiBenchmarks[0]?.points[1]?.amount, "110");
+  assert.equal(charts.cpiAdjustedTrends[0]?.points.length, 2);
+  assert.equal(charts.cpiAdjustedTrends[0]?.points[0]?.date, "2026-06-30");
+  assert.equal(charts.cpiAdjustedTrends[0]?.points[1]?.date, "2026-09-30");
   const decimalAdjusted = cpiAdjustedUnitPrices(
     [{ name: "Balanced", points: [{ date: "2026-06-30", amount: "2.5" }] }],
     cpi,
@@ -136,6 +142,34 @@ test("offsets unit prices by historic and current CPI", () => {
   assert.equal(decimalAdjusted.adjusted[0]?.points[0]?.amount, "2.75");
   const adjusted = cpiAdjustedUnitPrices(charts.unitPrices, cpi);
   assert.match(adjusted.adjusted[0]?.points[0]?.hover ?? "", /CPI 100 on 2026-06-30/);
+});
+
+test("offsets unit prices by the historic and current RBA cash rate index", () => {
+  const cashIndex = [
+    { date: "2026-06-30", indexValue: "100" },
+    { date: "2026-07-15", indexValue: "102" },
+    { date: "2026-09-30", indexValue: "110" },
+  ];
+  assert.equal(latestCashIndex(cashIndex)?.indexValue, "110");
+  assert.equal(cashIndexOnOrBefore(cashIndex, "2026-07-20")?.indexValue, "102");
+  const charts = historyCharts(
+    [],
+    [],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-06-30", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-09-30", unitPrice: "121" },
+    ],
+    [],
+    cashIndex,
+  );
+  assert.equal(charts.rbaAdjustedUnitPrices[0]?.points[0]?.amount, "110");
+  assert.equal(charts.rbaAdjustedUnitPrices[0]?.points[1]?.amount, "121");
+  assert.equal(charts.rbaBenchmarks[0]?.points[0]?.amount, "110");
+  assert.equal(charts.rbaBenchmarks[0]?.points[1]?.amount, "110");
+  assert.equal(charts.rbaAdjustedTrends[0]?.points.length, 2);
+  const adjusted = rbaAdjustedUnitPrices(charts.unitPrices, cashIndex);
+  assert.match(adjusted.adjusted[0]?.points[0]?.hover ?? "", /Cash rate index 100 on 2026-06-30/);
 });
 
 test("fits a unit-price trend and reports the effective annual growth rate", () => {

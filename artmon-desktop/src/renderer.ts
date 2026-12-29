@@ -1,7 +1,7 @@
 import type { HistoryQuery, HistoryView } from "../electron/types.js";
 import { bindLogin, renderLogin } from "./views/login.js";
 import { bindCharts } from "./views/charts.js";
-import { bindRange, renderHistory } from "./views/history.js";
+import { bindPublicHistory, bindRange, renderHistory } from "./views/history.js";
 import "./views/types.js";
 
 let view: HistoryView | null = null;
@@ -61,6 +61,10 @@ function draw(): void {
     view = await window.artmon.query(next);
     draw();
   });
+  bindPublicHistory(async () => {
+    view = await window.artmon.downloadPublicHistory();
+    draw();
+  });
   bindCharts();
 }
 
@@ -108,9 +112,7 @@ function stopPolling(): void {
 }
 
 function defaultFrom(): string {
-  const date = new Date();
-  date.setUTCFullYear(date.getUTCFullYear() - 1);
-  return date.toISOString().slice(0, 10);
+  return "2000-01-01";
 }
 
 void boot();

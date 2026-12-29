@@ -215,6 +215,16 @@ th, td {
   color: #c53030;
 }
 
+.swatch-cpi-trend,
+.chart-line.swatch-cpi-trend,
+.chart-hit.swatch-cpi-trend,
+.chart-trend.swatch-cpi-trend {
+  background: #276749;
+  fill: none;
+  stroke: #276749;
+  color: #276749;
+}
+
 .swatch-fee,
 .chart-bar.swatch-fee {
   background: #9b2c2c;

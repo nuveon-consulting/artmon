@@ -1,6 +1,7 @@
 import { addMoney, divideMoney, multiplyMoney, normalizeMoney, subtractMoney } from "./money.js";
 import type {
   BalancePoint,
+  CashIndexPoint,
   ChartPoint,
   CpiPoint,
   HistoryCharts,
@@ -182,16 +183,26 @@ export function historyCharts(
   contributions: LedgerRow[],
   unitPriceHistory: UnitPricePoint[] = [],
   cpiHistory: CpiPoint[] = [],
+  cashIndexHistory: CashIndexPoint[] = [],
 ): HistoryCharts {
   const unitPrices = unitPriceSeries(unitPriceHistory, snapshots);
   const cpiAdjusted = cpiAdjustedUnitPrices(unitPrices, cpiHistory);
+  const rbaAdjusted = rbaAdjustedUnitPrices(unitPrices, cashIndexHistory);
   return {
     unitPrices,
     unitPriceTrends: unitPrices
       .map((series) => unitPriceTrend(series))
       .filter((trend): trend is UnitPriceTrend => trend !== null),
     cpiAdjustedUnitPrices: cpiAdjusted.adjusted,
+    cpiAdjustedTrends: cpiAdjusted.adjusted
+      .map((series) => unitPriceTrend(series))
+      .filter((trend): trend is UnitPriceTrend => trend !== null),
     cpiBenchmarks: cpiAdjusted.benchmarks,
+    rbaAdjustedUnitPrices: rbaAdjusted.adjusted,
+    rbaAdjustedTrends: rbaAdjusted.adjusted
+      .map((series) => unitPriceTrend(series))
+      .filter((trend): trend is UnitPriceTrend => trend !== null),
+    rbaBenchmarks: rbaAdjusted.benchmarks,
     fees: dailyTotals(fees),
     contributions: dailyTotals(contributions.filter((row) => row.kind === "contribution")),
     tax: dailyTotals(contributions.filter((row) => row.kind === "tax")),
@@ -246,6 +257,79 @@ export function cpiAdjustedUnitPrices(
     });
   }
   return { adjusted, benchmarks };
+}
+
+export function rbaAdjustedUnitPrices(
+  unitPrices: NamedChartSeries[],
+  cashIndexHistory: CashIndexPoint[],
+): { adjusted: NamedChartSeries[]; benchmarks: NamedChartSeries[] } {
+  const current = latestCashIndex(cashIndexHistory);
+  if (!current) {
+    return { adjusted: [], benchmarks: [] };
+  }
+  const adjusted: NamedChartSeries[] = [];
+  const benchmarks: NamedChartSeries[] = [];
+  for (const series of unitPrices) {
+    const points: ChartPoint[] = [];
+    for (const point of series.points) {
+      const historic = cashIndexOnOrBefore(cashIndexHistory, point.date);
+      if (!historic) {
+        continue;
+      }
+      try {
+        const amount = divideMoney(multiplyMoney(point.amount, current.indexValue), historic.indexValue);
+        points.push({
+          date: point.date,
+          amount,
+          hover: [
+            `${series.name} RBA-adjusted: ${amount} AUD`,
+            `Unit price: ${point.amount} AUD`,
+            `Cash rate index ${historic.indexValue} on ${historic.date}`,
+            `Current cash rate index ${current.indexValue} on ${current.date}`,
+          ].join("\n"),
+        });
+      } catch {
+        continue;
+      }
+    }
+    if (points.length === 0) {
+      continue;
+    }
+    adjusted.push({ name: series.name, points });
+    const start = points[0];
+    benchmarks.push({
+      name: `${series.name} RBA benchmark`,
+      points: points.map((point) => ({
+        date: point.date,
+        amount: start.amount,
+        hover: `${series.name} RBA benchmark: ${start.amount} AUD`,
+      })),
+    });
+  }
+  return { adjusted, benchmarks };
+}
+
+export function latestCashIndex(history: CashIndexPoint[]): CashIndexPoint | null {
+  let latest: CashIndexPoint | null = null;
+  for (const point of history) {
+    if (!latest || point.date >= latest.date) {
+      latest = point;
+    }
+  }
+  return latest;
+}
+
+export function cashIndexOnOrBefore(history: CashIndexPoint[], date: string): CashIndexPoint | null {
+  let latest: CashIndexPoint | null = null;
+  for (const point of history) {
+    if (point.date > date) {
+      continue;
+    }
+    if (!latest || point.date >= latest.date) {
+      latest = point;
+    }
+  }
+  return latest;
 }
 
 export function latestCpi(history: CpiPoint[]): CpiPoint | null {

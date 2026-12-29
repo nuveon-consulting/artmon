@@ -1,11 +1,10 @@
 import type { ArtmonDb } from "./db.js";
+import { publicHistoryStatus } from "./public-history.js";
 import { historyCharts, snapshotView } from "./series.js";
 import type { HistoryQuery, HistoryView, LoginStep } from "./types.js";
 
 export function defaultRange(today = new Date()): HistoryQuery {
-  const toDate = today.toISOString().slice(0, 10);
-  const from = new Date(Date.UTC(today.getUTCFullYear() - 1, today.getUTCMonth(), today.getUTCDate()));
-  return { fromDate: from.toISOString().slice(0, 10), toDate };
+  return { fromDate: "2000-01-01", toDate: today.toISOString().slice(0, 10) };
 }
 
 export function queryHistory(
@@ -14,6 +13,7 @@ export function queryHistory(
   loginStep: LoginStep,
   sessionActive: boolean,
   collectionError: string,
+  publicHistoryError = "",
 ): HistoryView {
   const snapshot = db.latestSnapshot();
   const snapshotSeries = db.snapshotsInRange(range.fromDate, range.toDate);
@@ -22,13 +22,14 @@ export function queryHistory(
   const contributions = db.ledgerRows("contributions", range.fromDate, range.toDate);
   const unitPrices = db.unitPricesInRange(range.fromDate, range.toDate);
   const cpiHistory = db.cpiHistory();
+  const cashIndexHistory = db.cashIndexHistory();
   const lastRun = db.latestRun();
   const persistedError =
     lastRun && lastRun.outcome !== "success" && lastRun.errorMessage ? lastRun.errorMessage : "";
   return {
     snapshot: snapshot ? snapshotView(snapshot) : null,
     snapshotSeries: snapshotSeries.map(snapshotView),
-    charts: historyCharts(snapshotSeries, fees, contributions, unitPrices, cpiHistory),
+    charts: historyCharts(snapshotSeries, fees, contributions, unitPrices, cpiHistory, cashIndexHistory),
     performance,
     fees,
     contributions,
@@ -36,5 +37,6 @@ export function queryHistory(
     loginStep,
     sessionActive,
     collectionError: collectionError || persistedError,
+    publicHistory: publicHistoryStatus(db, publicHistoryError),
   };
 }

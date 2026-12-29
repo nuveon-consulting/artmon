@@ -7,4 +7,5 @@ contextBridge.exposeInMainWorld("artmon", {
   beginLogin: (): Promise<LoginResult> => ipcRenderer.invoke("artmon:begin-login"),
   checkLogin: (): Promise<LoginResult> => ipcRenderer.invoke("artmon:check-login"),
   refresh: (): Promise<HistoryView> => ipcRenderer.invoke("artmon:refresh"),
+  downloadPublicHistory: (): Promise<HistoryView> => ipcRenderer.invoke("artmon:download-public-history"),
 });

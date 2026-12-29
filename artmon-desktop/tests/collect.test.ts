@@ -10,7 +10,10 @@ import dashboard from "./fixtures/dashboard.json";
 import investment from "./fixtures/investment.json";
 
 class FakePage implements PortalPage {
-  constructor(private readonly htmlFails: boolean) {}
+  constructor(
+    private readonly htmlFails: boolean,
+    private readonly investmentHtml = false,
+  ) {}
 
   async fetch(url: string, init: FetchInit): Promise<{ ok: boolean; text: string }> {
     if (url.includes("/api/keepsessionalive")) {
@@ -20,9 +23,36 @@ class FakePage implements PortalPage {
       return { ok: true, text: JSON.stringify(dashboard) };
     }
     if (url.includes("/api/proxy/memberinvestment")) {
+      if (this.investmentHtml) {
+        return { ok: true, text: "<html>investments</html>" };
+      }
       return { ok: true, text: JSON.stringify(investment) };
     }
     if (url.includes("/feature/investments/api/investmentdetails")) {
+      if (this.investmentHtml) {
+        return {
+          ok: true,
+          text: JSON.stringify({
+            investmentDetails: {
+              accounts: [
+                {
+                  investmentSummaries: [
+                    {
+                      code: "BAL",
+                      name: "Balanced",
+                      units: "1000",
+                      sellPrice: "100",
+                      balance: "100000",
+                      percent: "100",
+                      unitPriceDate: "2026-12-23",
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        };
+      }
       return { ok: true, text: JSON.stringify({ investmentDetails: { accounts: [] } }) };
     }
     if (url.includes("/api/proxy/memberconscontributions")) {
@@ -36,7 +66,9 @@ class FakePage implements PortalPage {
       if (this.htmlFails) {
         throw new Error("ART HTML POST failed for /MemberOnline/MemberPortal/Account/TransactionDetails");
       }
-      const typeCode = new URLSearchParams(init.body ?? "").get("typeCode") ?? "";
+      const params = new URLSearchParams(init.body ?? "");
+      assert.equal(params.get("fromDate"), "01/01/2000");
+      const typeCode = params.get("typeCode") ?? "";
       if (typeCode === "SFEE") {
         return { ok: true, text: fs.readFileSync(path.join(__dirname, "fixtures", "fees.html"), "utf8") };
       }
@@ -78,6 +110,17 @@ test("collects a snapshot and classified ledger rows from fixture payloads", asy
   assert.equal(db.unitPricesInRange("2026-12-01", "2026-12-31").length, 2);
   assert.ok(db.ledgerRows("fees", "2026-07-01", "2026-12-31").length >= 1);
   assert.ok(db.ledgerRows("contributions", "2026-07-01", "2026-12-31").length >= 1);
+  db.close();
+  fs.unlinkSync(file);
+});
+
+test("collects holdings from investment details when investment is HTML", async () => {
+  const { db, file } = tempDb();
+  const run = await collectAndStore(new FakePage(false, true), db, {
+    fetchUnitPrices: async () => [],
+  });
+  assert.equal(run.outcome, "success");
+  assert.equal(db.latestSnapshot()?.holdings[0]?.optionCode, "BAL");
   db.close();
   fs.unlinkSync(file);
 });

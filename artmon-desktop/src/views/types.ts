@@ -6,6 +6,7 @@ export interface ArtmonBridge {
   beginLogin: () => Promise<LoginResult>;
   checkLogin: () => Promise<LoginResult>;
   refresh: () => Promise<HistoryView>;
+  downloadPublicHistory: () => Promise<HistoryView>;
 }
 
 declare global {

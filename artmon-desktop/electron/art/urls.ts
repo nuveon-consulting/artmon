@@ -76,10 +76,25 @@ export function currentFinancialYear(today = new Date()): string {
   return `${year - 1}-${year}`;
 }
 
+export const HISTORY_START = "2000-01-01";
+
 export function collectionWindow(today = new Date()): { fromDate: string; toDate: string } {
-  const toDate = today.toISOString().slice(0, 10);
-  const year = today.getUTCFullYear();
-  const month = today.getUTCMonth() + 1;
-  const fyStartYear = month >= 7 ? year - 1 : year - 2;
-  return { fromDate: `${fyStartYear}-07-01`, toDate };
+  return { fromDate: HISTORY_START, toDate: today.toISOString().slice(0, 10) };
+}
+
+export function financialYearsFrom(startDate: string, today = new Date()): string[] {
+  const startYear = Number(startDate.slice(0, 4));
+  const startMonth = Number(startDate.slice(5, 7));
+  const firstYear = startMonth >= 7 ? startYear : startYear - 1;
+  const currentStart = Number(currentFinancialYear(today).slice(0, 4));
+  const years: string[] = [];
+  for (let year = currentStart; year >= firstYear; year -= 1) {
+    years.push(`${year}-${year + 1}`);
+  }
+  return years;
+}
+
+export function financialYearWindow(financialYear: string): { fromDate: string; toDate: string } {
+  const startYear = Number(financialYear.slice(0, 4));
+  return { fromDate: `${startYear}-07-01`, toDate: `${startYear + 1}-06-30` };
 }

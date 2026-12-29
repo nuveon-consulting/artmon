@@ -110,6 +110,31 @@ export interface CpiPoint {
   frequency: "monthly" | "quarterly";
 }
 
+export interface CashIndexPoint {
+  date: string;
+  indexValue: string;
+}
+
+export interface CashRatePoint {
+  date: string;
+  rate: string;
+  frequency: "daily" | "monthly";
+}
+
+export interface SeriesCoverage {
+  fromDate: string;
+  toDate: string;
+  count: number;
+}
+
+export interface PublicHistoryStatus {
+  cpiMonthly: SeriesCoverage | null;
+  cpiQuarterly: SeriesCoverage | null;
+  cashDaily: SeriesCoverage | null;
+  cashMonthly: SeriesCoverage | null;
+  error: string;
+}
+
 export interface UnitPriceTrend {
   name: string;
   points: ChartPoint[];
@@ -121,7 +146,11 @@ export interface HistoryCharts {
   unitPrices: NamedChartSeries[];
   unitPriceTrends: UnitPriceTrend[];
   cpiAdjustedUnitPrices: NamedChartSeries[];
+  cpiAdjustedTrends: UnitPriceTrend[];
   cpiBenchmarks: NamedChartSeries[];
+  rbaAdjustedUnitPrices: NamedChartSeries[];
+  rbaAdjustedTrends: UnitPriceTrend[];
+  rbaBenchmarks: NamedChartSeries[];
   fees: ChartPoint[];
   contributions: ChartPoint[];
   tax: ChartPoint[];
@@ -138,6 +167,7 @@ export interface HistoryView {
   loginStep: LoginStep;
   sessionActive: boolean;
   collectionError: string;
+  publicHistory: PublicHistoryStatus;
 }
 
 export interface LoginResult {

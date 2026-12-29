@@ -1,6 +1,17 @@
 import Database from "better-sqlite3";
 import { ledgerTable } from "./classify.js";
-import type { BalancePoint, CpiPoint, Holding, LedgerRow, RunLog, Snapshot, UnitPricePoint } from "./types.js";
+import type {
+  BalancePoint,
+  CashIndexPoint,
+  CashRatePoint,
+  CpiPoint,
+  SeriesCoverage,
+  Holding,
+  LedgerRow,
+  RunLog,
+  Snapshot,
+  UnitPricePoint,
+} from "./types.js";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS snapshots (
@@ -109,6 +120,20 @@ CREATE INDEX IF NOT EXISTS idx_fees_date ON fees (effective_date);
 CREATE INDEX IF NOT EXISTS idx_contributions_date ON contributions (effective_date);
 CREATE INDEX IF NOT EXISTS idx_unit_price_date ON unit_price_history (price_date);
 CREATE INDEX IF NOT EXISTS idx_cpi_date ON cpi_history (period_date);
+
+CREATE TABLE IF NOT EXISTS cash_index_history (
+  rate_date TEXT PRIMARY KEY,
+  index_value TEXT NOT NULL,
+  captured_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cash_rate_history (
+  frequency TEXT NOT NULL,
+  rate_date TEXT NOT NULL,
+  cash_rate TEXT NOT NULL,
+  captured_at TEXT NOT NULL,
+  PRIMARY KEY (frequency, rate_date)
+);
 `;
 
 export class ArtmonDb {
@@ -257,6 +282,121 @@ export class ArtmonDb {
         },
       ];
     });
+  }
+
+  upsertCashIndex(points: CashIndexPoint[], capturedAt: string): void {
+    const insert = this.sqlite.prepare(
+      `INSERT OR REPLACE INTO cash_index_history (rate_date, index_value, captured_at)
+       VALUES (@date, @indexValue, @capturedAt)`,
+    );
+    const tx = this.sqlite.transaction(() => {
+      for (const point of points) {
+        if (!point.date || !point.indexValue) {
+          continue;
+        }
+        insert.run({
+          date: point.date,
+          indexValue: point.indexValue,
+          capturedAt,
+        });
+      }
+    });
+    tx();
+  }
+
+  upsertCashRates(points: CashRatePoint[], capturedAt: string): void {
+    const insert = this.sqlite.prepare(
+      `INSERT OR REPLACE INTO cash_rate_history (frequency, rate_date, cash_rate, captured_at)
+       VALUES (@frequency, @date, @rate, @capturedAt)`,
+    );
+    const tx = this.sqlite.transaction(() => {
+      for (const point of points) {
+        if (!point.date || !point.rate) {
+          continue;
+        }
+        insert.run({
+          frequency: point.frequency,
+          date: point.date,
+          rate: point.rate,
+          capturedAt,
+        });
+      }
+    });
+    tx();
+  }
+
+  cashRateHistory(): CashRatePoint[] {
+    const rows = this.sqlite
+      .prepare(
+        `SELECT frequency, rate_date, cash_rate
+         FROM cash_rate_history
+         ORDER BY rate_date ASC, frequency ASC`,
+      )
+      .all() as Array<{ frequency: string; rate_date: string; cash_rate: string }>;
+    return rows.flatMap((row) => {
+      if (row.frequency !== "daily" && row.frequency !== "monthly") {
+        return [];
+      }
+      return [{ date: row.rate_date, rate: row.cash_rate, frequency: row.frequency }];
+    });
+  }
+
+  replaceCashIndex(points: CashIndexPoint[], capturedAt: string): void {
+    const clear = this.sqlite.prepare(`DELETE FROM cash_index_history`);
+    const insert = this.sqlite.prepare(
+      `INSERT OR REPLACE INTO cash_index_history (rate_date, index_value, captured_at)
+       VALUES (@date, @indexValue, @capturedAt)`,
+    );
+    const tx = this.sqlite.transaction(() => {
+      clear.run();
+      for (const point of points) {
+        if (!point.date || !point.indexValue) {
+          continue;
+        }
+        insert.run({
+          date: point.date,
+          indexValue: point.indexValue,
+          capturedAt,
+        });
+      }
+    });
+    tx();
+  }
+
+  cpiCoverage(frequency: "monthly" | "quarterly"): SeriesCoverage | null {
+    return coverage(
+      this.sqlite
+        .prepare(
+          `SELECT MIN(period_date) AS from_date, MAX(period_date) AS to_date, COUNT(*) AS count
+           FROM cpi_history WHERE frequency = ?`,
+        )
+        .get(frequency) as CoverageRow | undefined,
+    );
+  }
+
+  cashRateCoverage(frequency: "daily" | "monthly"): SeriesCoverage | null {
+    return coverage(
+      this.sqlite
+        .prepare(
+          `SELECT MIN(rate_date) AS from_date, MAX(rate_date) AS to_date, COUNT(*) AS count
+           FROM cash_rate_history WHERE frequency = ?`,
+        )
+        .get(frequency) as CoverageRow | undefined,
+    );
+  }
+
+  cashIndexHistory(): CashIndexPoint[] {
+    const rows = this.sqlite
+      .prepare(
+        `SELECT rate_date, index_value
+         FROM cash_index_history
+         ORDER BY rate_date ASC`,
+      )
+      .all() as Array<{ rate_date: string; index_value: string }>;
+    return rows.map((row) => ({
+      date: row.rate_date,
+      indexValue: row.index_value,
+    }));
   }
 
   latestSnapshot(): Snapshot | null {
@@ -472,5 +612,22 @@ function fromLedgerSql(row: LedgerSqlRow): LedgerRow {
     optionName: row.option_name,
     description: row.description,
     rawRef: row.raw_ref,
+  };
+}
+
+interface CoverageRow {
+  from_date: string | null;
+  to_date: string | null;
+  count: number;
+}
+
+function coverage(row: CoverageRow | undefined): SeriesCoverage | null {
+  if (!row || !row.from_date || !row.to_date || row.count < 1) {
+    return null;
+  }
+  return {
+    fromDate: row.from_date,
+    toDate: row.to_date,
+    count: row.count,
   };
 }
