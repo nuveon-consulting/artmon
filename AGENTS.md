@@ -40,7 +40,7 @@ This repository may still be documentation-only. When scaffolding, follow the la
 | Desktop host | Electron |
 | System of record | SQLite integrated in the app |
 | Desktop I/O | Main-process ART HTTP, SQLite, and the in-memory cookie session |
-| Desktop UI | Renderer login status and history views, via a narrow preload bridge |
+| Desktop UI | React renderer with shadcn/ui, via a narrow preload bridge |
 
 Do not introduce a remote SQL server, object store, background collection service, Rust, or WebAssembly. SQLite is the local database and the system of record. Node.js is the runtime for the Electron app.
 
@@ -66,7 +66,7 @@ When code exists, keep these boundaries.
 | `electron/db.ts` | SQLite schema, upserts, migrations |
 | `electron/query.ts` | Range queries and separate view models |
 | `electron/money.ts` | Decimal-string AUD amounts |
-| `src/views/` | Login status and history views |
+| `src/views/` | Data pages, report charts, and login status |
 
 `electron/main.ts` wires IPC to these modules. It does not contain portal URLs, classification rules, or SQL. After ingest, views query SQLite.
 
@@ -132,7 +132,7 @@ Collection exists to load ART portal data into SQLite. The owner starts it by si
 - Fixture JSON and HTML use fake member numbers, fake names, and round amounts.
 - Classification tests should include at least: employer contribution, contributions tax, admin fee, insurance premium, and a unit-price-only snapshot delta.
 - Ingest tests should cover: first collection, duplicate ledger id ignored, and snapshot written when no new transactions arrived.
-- After UI changes, run the Electron app and exercise login, collection, the affected views, and a date-range change against the local database.
+- After UI changes, run the Electron app and exercise login, collection, the side menu, the affected data pages and reports, and a date-range change against the local database.
 
 ## Code style
 

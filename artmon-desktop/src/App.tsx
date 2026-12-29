@@ -1,0 +1,199 @@
+import { useEffect, useState } from "react";
+import type { HistoryQuery, HistoryView } from "../electron/types";
+import { AppSidebar } from "@/components/app-sidebar";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Separator } from "@/components/ui/separator";
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { isReportPage, pageTitle, type AppPage } from "@/nav";
+import { DataPageView } from "@/views/data-pages";
+import { ReportPageView } from "@/views/report-pages";
+
+export function App() {
+  const [view, setView] = useState<HistoryView | null>(null);
+  const [range, setRange] = useState<HistoryQuery>({ fromDate: "2000-01-01", toDate: today() });
+  const [page, setPage] = useState<AppPage>("snapshot");
+  const [busy, setBusy] = useState(false);
+  const [bootError, setBootError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        await window.artmon.startup();
+        const nextRange = { fromDate: "2000-01-01", toDate: today() };
+        const nextView = await window.artmon.query(nextRange);
+        if (!cancelled) {
+          setRange(nextRange);
+          setView(nextView);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setBootError(error instanceof Error ? error.message : "artmon failed to start");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!view || (view.loginStep !== "browser" && !(view.sessionActive && !view.snapshot))) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void pollLogin();
+    }, 2000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [view, range]);
+
+  async function pollLogin(): Promise<void> {
+    const result = await window.artmon.checkLogin();
+    const nextView = await window.artmon.query(range);
+    setView({
+      ...nextView,
+      loginStep: result.step,
+      collectionError: result.error || nextView.collectionError,
+      sessionActive: result.step === "authenticated",
+    });
+  }
+
+  async function applyRange(next: HistoryQuery): Promise<void> {
+    setBusy(true);
+    try {
+      setRange(next);
+      setView(await window.artmon.query(next));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openLogin(): Promise<void> {
+    setBusy(true);
+    try {
+      const started = await window.artmon.beginLogin();
+      const nextView = await window.artmon.query(range);
+      setView({
+        ...nextView,
+        loginStep: started.step,
+        collectionError: started.error,
+        sessionActive: started.step === "authenticated",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function refresh(): Promise<void> {
+    setBusy(true);
+    try {
+      setView(await window.artmon.refresh());
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function downloadPublicHistory(): Promise<void> {
+    setBusy(true);
+    try {
+      setView(await window.artmon.downloadPublicHistory());
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (bootError) {
+    return (
+      <main className="p-6">
+        <Alert variant="destructive">
+          <AlertTitle>artmon could not start</AlertTitle>
+          <AlertDescription>{bootError}</AlertDescription>
+        </Alert>
+      </main>
+    );
+  }
+
+  if (!view) {
+    return (
+      <main className="flex min-h-svh items-center justify-center text-sm text-muted-foreground">
+        Opening local history…
+      </main>
+    );
+  }
+
+  return (
+    <TooltipProvider>
+      <SidebarProvider>
+        <AppSidebar
+          page={page}
+          view={view}
+          busy={busy}
+          onPage={setPage}
+          onOpenLogin={() => {
+            void openLogin();
+          }}
+          onRefresh={() => {
+            void refresh();
+          }}
+        />
+        <SidebarInset>
+          <header className="flex h-14 items-center gap-3 border-b px-4">
+            <SidebarTrigger />
+            <Separator orientation="vertical" className="h-6" />
+            <div>
+              <p className="text-xs text-muted-foreground">{isReportPage(page) ? "Reports" : "Data"}</p>
+              <h1 className="text-sm font-medium">{pageTitle(page)}</h1>
+            </div>
+          </header>
+          <div className="grid gap-4 p-4">
+            {view.collectionError ? (
+              <Alert variant="destructive">
+                <AlertTitle>Collection</AlertTitle>
+                <AlertDescription>{view.collectionError}</AlertDescription>
+              </Alert>
+            ) : null}
+            {view.loginStep === "browser" ? (
+              <Alert>
+                <AlertTitle>Finish signing in</AlertTitle>
+                <AlertDescription>
+                  Complete ART login in the Member Online window. After login succeeds, that window closes and
+                  artmon collects in the background.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {isReportPage(page) ? (
+              <ReportPageView
+                page={page}
+                view={view}
+                range={range}
+                onRange={(next) => {
+                  void applyRange(next);
+                }}
+              />
+            ) : (
+              <DataPageView
+                page={page}
+                view={view}
+                range={range}
+                busy={busy}
+                onRange={(next) => {
+                  void applyRange(next);
+                }}
+                onDownloadPublicHistory={() => {
+                  void downloadPublicHistory();
+                }}
+              />
+            )}
+          </div>
+        </SidebarInset>
+      </SidebarProvider>
+    </TooltipProvider>
+  );
+}
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}

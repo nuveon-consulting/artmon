@@ -12,7 +12,10 @@
     "forceConsistentCasingInFileNames": true,
     "declaration": false,
     "sourceMap": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "paths": {
+      "@/*": ["./src/*"]
+    }
   },
   "include": ["electron/**/*.ts"],
   "exclude": ["tests", "dist", "dist-test", "node_modules"]

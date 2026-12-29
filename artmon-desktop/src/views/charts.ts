@@ -14,10 +14,12 @@ const PAD = { top: 20, right: 56, bottom: 44, left: 104 };
 const X_INSET = 16;
 const SWATCHES = ["swatch-a", "swatch-b", "swatch-c", "swatch-d"];
 
-export function renderCharts(charts: HistoryCharts): string {
-  return `
-    <div class="charts">
-      ${renderChart(
+export type ReportId = "unit-prices" | "cpi-adjusted" | "rba-adjusted" | "movements";
+
+export function renderReport(charts: HistoryCharts, report: ReportId): string {
+  switch (report) {
+    case "unit-prices":
+      return renderChart(
         "unit-price-chart",
         "Unit prices",
         charts.unitPrices.map((series) => ({
@@ -28,8 +30,9 @@ export function renderCharts(charts: HistoryCharts): string {
         })),
         "Daily unit price of each held option. This is independent of contributions and account fees. Investment fees already inside the unit price stay in this series. The dashed trend line shows the fitted growth, and the legend shows the effective annual rate from that gradient.",
         charts.unitPriceTrends,
-      )}
-      ${renderChart(
+      );
+    case "cpi-adjusted":
+      return renderChart(
         "cpi-unit-price-chart",
         "CPI-adjusted unit prices",
         [
@@ -50,8 +53,9 @@ export function renderCharts(charts: HistoryCharts): string {
         "Each unit price is restated in current purchasing power using the latest CPI and the CPI in force on that date. Monthly CPI is used when it is available, and earlier dates use quarterly CPI. The red dashed line is the starting CPI-adjusted unit price, so a rising line has outpaced inflation. The green dashed trend line shows the fitted real growth, and the legend shows the effective annual rate from that gradient.",
         charts.cpiAdjustedTrends,
         "swatch-cpi-trend",
-      )}
-      ${renderChart(
+      );
+    case "rba-adjusted":
+      return renderChart(
         "rba-unit-price-chart",
         "RBA-rate-adjusted unit prices",
         [
@@ -72,10 +76,14 @@ export function renderCharts(charts: HistoryCharts): string {
         "Each unit price is restated against the RBA cash rate total return index, using the latest index and the index on that date. The red dashed line is the starting RBA-adjusted unit price, so a rising line has outpaced the cash rate. The green dashed trend line shows the fitted growth after that adjustment, and the legend shows the effective annual rate from that gradient.",
         charts.rbaAdjustedTrends,
         "swatch-cpi-trend",
-      )}
-      ${renderMovementsChart(charts)}
-    </div>
-  `;
+      );
+    case "movements":
+      return renderMovementsChart(charts);
+    default: {
+      const exhaustive: never = report;
+      throw new Error(`Unhandled report: ${exhaustive}`);
+    }
+  }
 }
 
 function renderMovementsChart(charts: HistoryCharts): string {

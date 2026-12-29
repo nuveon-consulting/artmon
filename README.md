@@ -54,7 +54,7 @@ Investment fees and costs, and transaction costs, are usually deducted from inve
 | Language | TypeScript |
 | System of record | SQLite, integrated in the desktop app |
 | Desktop host | Electron main process |
-| Desktop UI | Renderer with a narrow preload bridge |
+| Desktop UI | React renderer with shadcn/ui, via a narrow preload bridge |
 | Upstream | ART member-portal backend APIs (no public API) |
 
 artmon-desktop is an Electron application with an embedded SQLite database.
@@ -62,7 +62,7 @@ artmon-desktop is an Electron application with an embedded SQLite database.
 - The **main process** owns the login state machine, the ART login window, ART HTTPS, cookie session, payload parsing, classification, SQLite schema, ingest, money handling, queries, and view-model assembly.
 - The **local SQLite database** is the system of record. History accumulates on this machine across successful collections. The UI reads from SQLite.
 - The **preload bridge** exposes a narrow IPC surface from renderer to main.
-- The **renderer** shows login status and history views. It does not receive ART passwords, one-time codes, or session cookies.
+- The **renderer** shows login status, data pages, and reports from a side menu. It does not receive ART passwords, one-time codes, or session cookies.
 
 Collection happens when the owner signs in, and again on an in-session refresh. Review and analysis happen in the desktop app against SQLite.
 
@@ -105,8 +105,8 @@ Portal backends can change without notice. The ART HTTP client is isolated behin
 When the app starts, it opens the local database and presents whatever history is already in SQLite:
 
 1. Opens or creates the local SQLite database and applies any schema migrations.
-2. Downloads historic monthly and quarterly CPI, daily and monthly RBA cash rates, and the cash rate total return index. The same download can be run from the history view without signing in to ART. If holdings are already stored, it also fetches daily public unit prices for those options and upserts them into SQLite. The history view shows the stored date coverage for CPI and cash rates.
-3. Queries SQLite from 1 January 2000 by default and returns performance, fees, and contributions as separate view models, plus the latest snapshot and chart series for those same ranges. The unit prices chart is the daily unit price of each held option, independent of contributions and account fees, with a trend line and effective annual growth rate. The CPI-adjusted unit prices chart restates those unit prices in current purchasing power using the latest CPI and the CPI in force on each date, with a trend line and effective annual real growth rate. The RBA-rate-adjusted unit prices chart restates those unit prices against the cash rate total return index, with a trend line and effective annual rate after that adjustment. Fees, contributions, and tax share one chart as separate bars.
+2. Downloads historic monthly and quarterly CPI, daily and monthly RBA cash rates, and the cash rate total return index. The same download can be run from the Public history data page without signing in to ART. If holdings are already stored, it also fetches daily public unit prices for those options and upserts them into SQLite. The Public history page shows the stored date coverage for CPI and cash rates.
+3. Queries SQLite from 1 January 2000 by default and returns performance, fees, and contributions as separate view models, plus the latest snapshot and chart series for those same ranges. The side menu opens Data pages for the snapshot, ledgers, public history, and collection log, and Reports pages for the charts. The unit prices chart is the daily unit price of each held option, independent of contributions and account fees, with a trend line and effective annual growth rate. The CPI-adjusted unit prices chart restates those unit prices in current purchasing power using the latest CPI and the CPI in force on each date, with a trend line and effective annual real growth rate. The RBA-rate-adjusted unit prices chart restates those unit prices against the cash rate total return index, with a trend line and effective annual rate after that adjustment. Fees, contributions, and tax share one report as separate bars.
 4. If the owner signs in, collects from ART and upserts the new snapshot and ledger rows.
 5. Queries SQLite again so the views and charts show the updated history.
 
@@ -186,7 +186,9 @@ artmon/
       query.ts                 # range queries and view models
       money.ts                 # decimal-string AUD amounts
     src/
-      views/                   # login status and history views
+      App.tsx                  # side menu shell, data pages, and reports
+      components/              # shadcn/ui components and the app sidebar
+      views/                   # data tables, report charts, and range controls
 ```
 
 ART URLs and payload shapes stay in `electron/art/`. The renderer talks to the main process only through the preload bridge.
@@ -220,7 +222,7 @@ npm start
 
 Each launch opens the local SQLite database and presents stored history. After the owner completes interactive ART login, the app collects from the portal and updates SQLite.
 
-`npm test` covers classification, identity, HTML/JSON parsing, CPI and cash-rate parsing, money handling, and SQLite ingest/query logic. Those tests must not call ART or the live RBA tables. After UI changes, run the Electron app and exercise login, collection, and the affected views.
+`npm test` covers classification, identity, HTML/JSON parsing, CPI and cash-rate parsing, money handling, and SQLite ingest/query logic. Those tests must not call ART or the live RBA tables. After UI changes, run the Electron app and exercise login, collection, the side menu, the affected data pages and reports, and a date-range change.
 
 ## Packaged builds
 

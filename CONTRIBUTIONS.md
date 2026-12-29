@@ -96,7 +96,7 @@ Money stays a decimal string. Do not store contribution amounts as JavaScript `n
 
 ## Presentation
 
-After collection, the history view queries SQLite. The selected date range filters `effective_date`.
+After collection, the Contributions data page and the fees, contributions, and tax report query SQLite. The selected date range filters `effective_date`.
 
 - The Contributions table lists contribution and tax rows together, with date, subtype, description, and amount.
 - The fees, contributions, and tax chart draws contribution totals and tax totals as separate bars. Each series uses its own scale. Those cash movements are not part of the unit-price charts.
