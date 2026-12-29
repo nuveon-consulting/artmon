@@ -239,10 +239,10 @@
 .chart-hit.swatch-a,
 .chart-bar.swatch-a,
 .chart-trend.swatch-a {
-  background: #1f4e79;
-  fill: #1f4e79;
-  stroke: #1f4e79;
-  color: #1f4e79;
+  background: #1d4ed8;
+  fill: #1d4ed8;
+  stroke: #1d4ed8;
+  color: #1d4ed8;
 }
 
 .swatch-b,
@@ -251,10 +251,10 @@
 .chart-hit.swatch-b,
 .chart-bar.swatch-b,
 .chart-trend.swatch-b {
-  background: #2b6cb0;
-  fill: #2b6cb0;
-  stroke: #2b6cb0;
-  color: #2b6cb0;
+  background: #2563eb;
+  fill: #2563eb;
+  stroke: #2563eb;
+  color: #2563eb;
 }
 
 .swatch-c,
@@ -263,10 +263,10 @@
 .chart-hit.swatch-c,
 .chart-bar.swatch-c,
 .chart-trend.swatch-c {
-  background: #2c7a7b;
-  fill: #2c7a7b;
-  stroke: #2c7a7b;
-  color: #2c7a7b;
+  background: #0f766e;
+  fill: #0f766e;
+  stroke: #0f766e;
+  color: #0f766e;
 }
 
 .swatch-d,
@@ -275,10 +275,10 @@
 .chart-hit.swatch-d,
 .chart-bar.swatch-d,
 .chart-trend.swatch-d {
-  background: #6b46c1;
-  fill: #6b46c1;
-  stroke: #6b46c1;
-  color: #6b46c1;
+  background: #6d28d9;
+  fill: #6d28d9;
+  stroke: #6d28d9;
+  color: #6d28d9;
 }
 
 .chart-line,
@@ -298,10 +298,10 @@
 .chart-line.swatch-cpi-price,
 .chart-hit.swatch-cpi-price,
 .chart-trend.swatch-cpi-price {
-  background: #1f4e79;
+  background: #1d4ed8;
   fill: none;
-  stroke: #1f4e79;
-  color: #1f4e79;
+  stroke: #1d4ed8;
+  color: #1d4ed8;
 }
 
 .swatch-unit-trend,
@@ -312,98 +312,98 @@
 .chart-line.swatch-cpi-benchmark,
 .chart-hit.swatch-cpi-benchmark,
 .chart-trend.swatch-cpi-benchmark {
-  background: #c53030;
+  background: #dc2626;
   fill: none;
-  stroke: #c53030;
-  color: #c53030;
+  stroke: #dc2626;
+  color: #dc2626;
 }
 
 .swatch-cpi-trend,
 .chart-line.swatch-cpi-trend,
 .chart-hit.swatch-cpi-trend,
 .chart-trend.swatch-cpi-trend {
-  background: #276749;
+  background: #047857;
   fill: none;
-  stroke: #276749;
-  color: #276749;
+  stroke: #047857;
+  color: #047857;
 }
 
 .swatch-fee,
 .chart-bar.swatch-fee {
-  background: #9b2c2c;
-  fill: #9b2c2c;
+  background: #b91c1c;
+  fill: #b91c1c;
 }
 
 .swatch-contrib,
 .chart-bar.swatch-contrib,
 .chart-hit.swatch-contrib {
-  background: #276749;
-  fill: #276749;
-  stroke: #276749;
-  color: #276749;
+  background: #047857;
+  fill: #047857;
+  stroke: #047857;
+  color: #047857;
 }
 
 .chart-line.swatch-contrib {
   fill: none;
-  stroke: #276749;
-  color: #276749;
+  stroke: #047857;
+  color: #047857;
 }
 
 .swatch-earn,
 .chart-line.swatch-earn,
 .chart-hit.swatch-earn {
-  background: #1f4e79;
+  background: #1d4ed8;
   fill: none;
-  stroke: #1f4e79;
-  color: #1f4e79;
+  stroke: #1d4ed8;
+  color: #1d4ed8;
 }
 
 .chart-area.swatch-contrib {
-  fill: #276749;
-  opacity: 0.28;
+  fill: #047857;
+  opacity: 0.38;
   stroke: none;
 }
 
 .chart-area.swatch-earn {
-  fill: #1f4e79;
-  opacity: 0.22;
+  fill: #1d4ed8;
+  opacity: 0.32;
   stroke: none;
 }
 
 .swatch-prior,
 .chart-line.swatch-prior,
 .chart-hit.swatch-prior {
-  background: #718096;
+  background: #475569;
   fill: none;
-  stroke: #718096;
-  color: #718096;
+  stroke: #475569;
+  color: #475569;
 }
 
 .chart-area.swatch-prior {
-  fill: #718096;
-  opacity: 0.2;
+  fill: #475569;
+  opacity: 0.28;
   stroke: none;
 }
 
 .swatch-account,
 .chart-line.swatch-account,
 .chart-hit.swatch-account {
-  background: #744210;
+  background: #c2410c;
   fill: none;
-  stroke: #744210;
-  color: #744210;
+  stroke: #c2410c;
+  color: #c2410c;
 }
 
 .swatch-tax,
 .chart-bar.swatch-tax {
-  background: #b7791f;
-  fill: #b7791f;
+  background: #b45309;
+  fill: #b45309;
 }
 
 .swatch-withdraw,
 .chart-bar.swatch-withdraw {
-  background: #6b46c1;
-  fill: #6b46c1;
+  background: #6d28d9;
+  fill: #6d28d9;
 }
 
 .chart-note,
