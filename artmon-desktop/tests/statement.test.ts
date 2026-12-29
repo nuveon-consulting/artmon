@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { parseStatementsHtml } from "../electron/art/parse-html.js";
-import { isAnnualStatementDocument, parseStatementText } from "../electron/art/parse-statement.js";
+import { isAnnualStatementDocument, parseStatementBalances, parseStatementText } from "../electron/art/parse-statement.js";
 import { extractPdfText } from "../electron/art/pdf-text.js";
 
 test("parses statement list rows and download ids", () => {
@@ -36,6 +36,27 @@ test("parses statement contributions, tax, fees, and insurance", () => {
   assert.equal(percentageFee?.amount, "-8.5");
   assert.equal(insurance?.amount, "-20");
   assert.equal(insurance?.date, "2023-07-31");
+});
+
+test("parses statement opening and closing balances", () => {
+  const points = parseStatementBalances(
+    fs.readFileSync(path.join(__dirname, "fixtures", "statement.txt"), "utf8"),
+  );
+  assert.deepEqual(points, [
+    { date: "2023-07-01", amount: "1000" },
+    { date: "2024-06-30", amount: "1800" },
+  ]);
+});
+
+test("parses older opening and closing balance labels", () => {
+  const points = parseStatementBalances(`
+    Opening balance 01/07/2014 $2500.00
+    Closing balance 30/06/2015 $3100.00
+  `);
+  assert.deepEqual(points, [
+    { date: "2014-07-01", amount: "2500" },
+    { date: "2015-06-30", amount: "3100" },
+  ]);
 });
 
 test("ignores account-sized amounts next to statement fee headings", () => {

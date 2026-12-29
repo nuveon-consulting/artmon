@@ -254,6 +254,9 @@ test("backfills older statement rows on the first collection", async () => {
   assert.equal(page.statementFetches, 1);
   assert.equal(page.statementDownloads, 1);
   assert.equal(db.getState("statements_backfilled"), "1");
+  assert.equal(db.getState("statement_balances_backfilled"), "1");
+  assert.equal(db.balanceHistoryInRange("2023-07-01", "2023-07-01")[0]?.date, "2023-07-01");
+  assert.equal(db.balanceHistoryInRange("2024-06-30", "2024-06-30")[0]?.date, "2024-06-30");
   assert.ok(db.ledgerRows("contributions", "2023-08-01", "2023-08-31").length >= 1);
   assert.ok(db.ledgerRows("fees", "2023-07-01", "2023-07-31").length >= 1);
   assert.equal(db.ledgerRows("contributions", "2026-12-10", "2026-12-10").length, 2);
@@ -280,6 +283,25 @@ test("collects only new rows after history and statement backfill exist", async 
   assert.equal(second.statementDownloads, 0);
   assert.ok(second.fromDates.every((fromDate) => fromDate !== "01/01/2000"));
   assert.ok(second.fromDates.includes("31/10/2026"));
+  db.close();
+  fs.unlinkSync(file);
+});
+
+test("re-reads statements when historic balances have not been stored", async () => {
+  const { db, file } = tempDb();
+  await collectAndStore(new FakePage("ok", false, true), db, {
+    fetchUnitPrices: async () => [],
+    extractPdfText: async () => fs.readFileSync(path.join(__dirname, "fixtures", "statement.txt"), "utf8"),
+  });
+  db.setSyncState("statement_balances_backfilled", "");
+  const second = new FakePage("ok", false, true);
+  const run = await collectAndStore(second, db, {
+    fetchUnitPrices: async () => [],
+    extractPdfText: async () => fs.readFileSync(path.join(__dirname, "fixtures", "statement.txt"), "utf8"),
+  });
+  assert.equal(run.outcome, "success");
+  assert.equal(second.statementDownloads, 1);
+  assert.equal(db.getState("statement_balances_backfilled"), "1");
   db.close();
   fs.unlinkSync(file);
 });

@@ -25,7 +25,7 @@ export function ReportPageView({
           <CardDescription>{reportDescription(page)}</CardDescription>
         </CardHeader>
         <CardContent>
-          <ChartPanel html={renderReport(view.charts, page)} />
+          <ChartPanel html={renderReport(view.charts, page, range)} />
         </CardContent>
       </Card>
     </div>
@@ -44,6 +44,8 @@ function reportTitle(page: ReportPage): string {
       return "Fees, contributions and tax";
     case "contribution-earnings":
       return "Earnings from contributions";
+    case "cpi-adjusted-portfolio":
+      return "CPI-adjusted portfolio value";
     case "cpi-adjusted-earnings":
       return "CPI-adjusted earnings";
     case "rba-adjusted-earnings":
@@ -60,17 +62,19 @@ function reportDescription(page: ReportPage): string {
     case "unit-prices":
       return "Daily unit prices for held options, independent of contributions and account fees.";
     case "cpi-adjusted":
-      return "Unit prices restated in current purchasing power.";
+      return "Unit prices and the same prices in the purchasing power of the first date in this range.";
     case "rba-adjusted":
-      return "Unit prices restated against the RBA cash rate total return index.";
+      return "Unit prices and the same prices restated against the cash-rate index of the first date in this range.";
     case "movements":
       return "Account fees, contributions, and contributions tax as separate series.";
     case "contribution-earnings":
-      return "Earnings, contributions, and prior value stacked back from the current account balance.";
+      return "Earnings, contributions, and prior value stacked back from the current account balance. Each available series is shown even when reconstructed earnings start later. Prior value is omitted when contribution history starts from zero. Before reconstructed earnings begin, account value follows contributions and compounds between stored historic balances, so the estimated path meets each known balance and then the first reconstructed balance.";
+    case "cpi-adjusted-portfolio":
+      return "Account value and the same value in the purchasing power of the first date in this range.";
     case "cpi-adjusted-earnings":
-      return "Investment earnings restated in current purchasing power.";
+      return "Cumulative earnings and the same earnings in the purchasing power of the first date in this range.";
     case "rba-adjusted-earnings":
-      return "Investment earnings restated against the RBA cash rate total return index.";
+      return "Cumulative earnings and the same earnings restated against the cash-rate index of the first date in this range.";
     default: {
       const exhaustive: never = page;
       throw new Error(`Unhandled report page: ${exhaustive}`);

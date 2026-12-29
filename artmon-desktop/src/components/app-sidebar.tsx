@@ -43,6 +43,7 @@ const REPORT_ICONS = {
   "rba-adjusted": Landmark,
   movements: Banknote,
   "contribution-earnings": Wallet,
+  "cpi-adjusted-portfolio": Scale,
   "cpi-adjusted-earnings": Scale,
   "rba-adjusted-earnings": Landmark,
 } as const;

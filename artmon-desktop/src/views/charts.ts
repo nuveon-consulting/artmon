@@ -1,4 +1,4 @@
-import type { ChartPoint, HistoryCharts, UnitPriceTrend } from "../../electron/types.js";
+import type { ChartPoint, HistoryCharts, HistoryQuery, UnitPriceTrend } from "../../electron/types.js";
 import { formatAudMentions, formatCurrency, formatUnitPrice } from "../lib/currency";
 
 interface DrawnSeries {
@@ -21,10 +21,11 @@ export type ReportId =
   | "rba-adjusted"
   | "movements"
   | "contribution-earnings"
+  | "cpi-adjusted-portfolio"
   | "cpi-adjusted-earnings"
   | "rba-adjusted-earnings";
 
-export function renderReport(charts: HistoryCharts, report: ReportId): string {
+export function renderReport(charts: HistoryCharts, report: ReportId, range: HistoryQuery): string {
   switch (report) {
     case "unit-prices":
       return renderChart(
@@ -44,21 +45,20 @@ export function renderReport(charts: HistoryCharts, report: ReportId): string {
         "cpi-unit-price-chart",
         "CPI-adjusted unit prices",
         [
+          ...charts.unitPrices.map((series) => ({
+            name: series.name,
+            swatch: "swatch-account",
+            points: series.points,
+            kind: "line" as const,
+          })),
           ...charts.cpiAdjustedUnitPrices.map((series) => ({
             name: series.name,
             swatch: "swatch-cpi-price",
             points: series.points,
             kind: "line" as const,
           })),
-          ...charts.cpiBenchmarks.map((series) => ({
-            name: series.name,
-            swatch: "swatch-cpi-benchmark",
-            points: series.points,
-            kind: "line" as const,
-            dashed: true,
-          })),
         ],
-        "Each unit price is restated in current purchasing power using the latest CPI and the CPI in force on that date. Monthly CPI is used when it is available, and earlier dates use quarterly CPI. The red dashed line is the starting CPI-adjusted unit price, so a rising line has outpaced inflation. The green dashed trend line shows the fitted real growth, and the legend shows the effective annual rate from that gradient.",
+        "Each unit price is shown with the same price restated in the purchasing power of the first date in this range, using the CPI on each date. Monthly CPI is used when it is available, and earlier dates use quarterly CPI. When prices rise, the adjusted line falls below the actual unit price. The green dashed trend line shows the fitted real path.",
         charts.cpiAdjustedTrends,
         "swatch-cpi-trend",
       );
@@ -67,28 +67,50 @@ export function renderReport(charts: HistoryCharts, report: ReportId): string {
         "rba-unit-price-chart",
         "RBA-rate-adjusted unit prices",
         [
+          ...charts.unitPrices.map((series) => ({
+            name: series.name,
+            swatch: "swatch-account",
+            points: series.points,
+            kind: "line" as const,
+          })),
           ...charts.rbaAdjustedUnitPrices.map((series) => ({
             name: series.name,
             swatch: "swatch-cpi-price",
             points: series.points,
             kind: "line" as const,
           })),
-          ...charts.rbaBenchmarks.map((series) => ({
-            name: series.name,
-            swatch: "swatch-cpi-benchmark",
-            points: series.points,
-            kind: "line" as const,
-            dashed: true,
-          })),
         ],
-        "Each unit price is restated against the RBA cash rate total return index, using the latest index and the index on that date. The red dashed line is the starting RBA-adjusted unit price, so a rising line has outpaced the cash rate. The green dashed trend line shows the fitted growth after that adjustment, and the legend shows the effective annual rate from that gradient.",
+        "Each unit price is shown with the same price restated against the RBA cash rate total return index of the first date in this range, using the index on each date. When the cash-rate index rises, the adjusted line falls below the actual unit price. The green dashed trend line shows the fitted path after that adjustment.",
         charts.rbaAdjustedTrends,
         "swatch-cpi-trend",
       );
     case "movements":
       return renderMovementsChart(charts);
     case "contribution-earnings":
-      return renderContributionEarningsChart(charts);
+      return renderContributionEarningsChart(charts, range);
+    case "cpi-adjusted-portfolio":
+      return renderChart(
+        "cpi-portfolio-chart",
+        "CPI-adjusted portfolio value",
+        [
+          {
+            name: "Portfolio value",
+            swatch: "swatch-account",
+            points: charts.cpiPortfolioValue,
+            kind: "line" as const,
+          },
+          {
+            name: "CPI-adjusted portfolio value",
+            swatch: "swatch-cpi-price",
+            points: charts.cpiAdjustedPortfolioValue,
+            kind: "line" as const,
+          },
+        ],
+        "Portfolio value is the reconstructed account balance. The CPI-adjusted line restates that balance in the purchasing power of the first date in this range, using the CPI on each date. Monthly CPI is used when it is available, and earlier dates use quarterly CPI. When prices rise, the adjusted line falls below the actual balance. The green dashed trend line shows the fitted real path.",
+        charts.cpiAdjustedPortfolioTrends,
+        "swatch-cpi-trend",
+        formatCurrency,
+      );
     case "cpi-adjusted-earnings":
       return renderChart(
         "cpi-earnings-chart",
@@ -96,12 +118,18 @@ export function renderReport(charts: HistoryCharts, report: ReportId): string {
         [
           {
             name: "Earnings",
+            swatch: "swatch-account",
+            points: charts.reconstructedEarnings,
+            kind: "line" as const,
+          },
+          {
+            name: "CPI-adjusted earnings",
             swatch: "swatch-cpi-price",
             points: charts.cpiAdjustedEarnings,
             kind: "line" as const,
           },
         ],
-        "Cumulative investment earnings are restated in current purchasing power using the latest CPI and the CPI in force on that date. Monthly CPI is used when it is available, and earlier dates use quarterly CPI. The green dashed trend line shows the fitted earnings path. The legend shows the effective annual investment return after inflation.",
+        "Cumulative investment earnings are shown with the same earnings restated in the purchasing power of the first date in this range, using the CPI on each date. Monthly CPI is used when it is available, and earlier dates use quarterly CPI. When prices rise, the adjusted line falls below the unadjusted earnings. The green dashed trend line shows the fitted earnings path. The legend shows the effective annual investment return after inflation.",
         charts.cpiAdjustedEarningsTrends,
         "swatch-cpi-trend",
         formatCurrency,
@@ -113,12 +141,18 @@ export function renderReport(charts: HistoryCharts, report: ReportId): string {
         [
           {
             name: "Earnings",
+            swatch: "swatch-account",
+            points: charts.reconstructedEarnings,
+            kind: "line" as const,
+          },
+          {
+            name: "RBA-adjusted earnings",
             swatch: "swatch-cpi-price",
             points: charts.rbaAdjustedEarnings,
             kind: "line" as const,
           },
         ],
-        "Cumulative investment earnings are restated against the RBA cash rate total return index, using the latest index and the index on that date. The green dashed trend line shows the fitted earnings path. The legend shows the effective annual investment return after the cash rate.",
+        "Cumulative investment earnings are shown with the same earnings restated against the RBA cash rate total return index of the first date in this range, using the index on each date. When the cash-rate index rises, the adjusted line falls below the unadjusted earnings. The green dashed trend line shows the fitted earnings path. The legend shows the effective annual investment return after the cash rate.",
         charts.rbaAdjustedEarningsTrends,
         "swatch-cpi-trend",
         formatCurrency,
@@ -130,29 +164,35 @@ export function renderReport(charts: HistoryCharts, report: ReportId): string {
   }
 }
 
-function renderContributionEarningsChart(charts: HistoryCharts): string {
+function renderContributionEarningsChart(charts: HistoryCharts, range: HistoryQuery): string {
   const contributions = charts.contributionEarnings.contributions;
   const total = charts.contributionEarnings.total;
   const earnings = charts.contributionEarnings.earnings;
   const stackedPoints = charts.contributionEarnings.stacked;
   const priorPoints = charts.contributionEarnings.prior;
   const note =
-    "All stored contributions and investment earnings are aggregated, then subtracted backwards from the current account value. The stack is earnings at the top, then contributions, then a muted area for prior value from before the stored history.";
-  if (total.length === 0) {
+    "All stored contributions and investment earnings are aggregated, then subtracted backwards from the current account value. The stack is earnings at the top, then contributions, then a muted area for prior value from before the stored history. If contribution history starts from zero, the prior-value segment is omitted. Before reconstructed earnings begin, account value follows contributions and compounds between stored historic balances, including statement opening and closing balances, so the estimated path meets each known balance and then the first reconstructed balance. Each line is drawn only across dates that have that series. Missing earnings or prior-value data does not hide contributions or other available series.";
+  if (total.length === 0 && earnings.length === 0 && contributions.length === 0) {
     return `
       <figure class="chart" id="contribution-earnings-chart">
         <figcaption>Earnings from contributions</figcaption>
         <p class="chart-note">${escapeHtml(note)}</p>
-        <p class="chart-empty">Contribution earnings need a stored snapshot, holdings, and daily unit prices.</p>
+        <p class="chart-empty">No earnings, contributions, or prior-value data in this date range.</p>
       </figure>
     `;
   }
-  const dates = total.map((point) => point.date);
-  const account = total.map((point) => point.amount);
-  const earned = earnings.map((point) => point.amount);
-  const stacked = stackedPoints.map((point) => point.amount);
-  const prior = priorPoints.map((point) => point.amount);
-  const amounts = [...account, ...stacked, ...earned, ...prior, "0"];
+  const contributionDates = new Set(contributions.map((point) => point.date));
+  const earningDates = new Set(earnings.map((point) => point.date));
+  const stackedForContributions = stackedPoints.filter((point) => contributionDates.has(point.date));
+  const accountForEarnings = total.filter((point) => earningDates.has(point.date));
+  const amounts = [
+    ...total.map((point) => point.amount),
+    ...stackedForContributions.map((point) => point.amount),
+    ...earnings.map((point) => point.amount),
+    ...contributions.map((point) => point.amount),
+    ...priorPoints.map((point) => point.amount),
+    "0",
+  ];
   const rawMin = plotNumber(minString(amounts));
   const rawMax = plotNumber(maxString(amounts));
   const pad = rawMax === rawMin ? Math.max(Math.abs(rawMax) * 0.05, 1) : Math.max((rawMax - rawMin) * 0.08, 1);
@@ -164,12 +204,7 @@ function renderContributionEarningsChart(charts: HistoryCharts): string {
   const padBox = { top: 20, right: 24, bottom: 44, left: 112 };
   const innerWidth = width - padBox.left - padBox.right;
   const innerHeight = height - padBox.top - padBox.bottom;
-  const xFor = (date: string): number => {
-    if (dates.length === 1) {
-      return padBox.left + innerWidth / 2;
-    }
-    return padBox.left + X_INSET + (dates.indexOf(date) / (dates.length - 1)) * (innerWidth - X_INSET * 2);
-  };
+  const xFor = (date: string): number => calendarX(date, range.fromDate, range.toDate, padBox.left, innerWidth, X_INSET);
   const yFor = (amount: string): number => padBox.top + ((max - plotNumber(amount)) / span) * innerHeight;
   const zeroY = yFor("0");
   const ticks = axisTicks(min, max);
@@ -182,54 +217,147 @@ function renderContributionEarningsChart(charts: HistoryCharts): string {
       `;
     })
     .join("");
-  const priorArea = stackedAreaPath(dates, dates.map(() => "0"), prior, xFor, yFor);
-  const contributionArea = stackedAreaPath(dates, prior, stacked, xFor, yFor);
-  const earningsArea = stackedAreaPath(dates, stacked, account, xFor, yFor);
-  const priorLine = linePath(dates, prior, xFor, yFor);
-  const stackedLine = linePath(dates, stacked, xFor, yFor);
-  const earningsLine = linePath(dates, account, xFor, yFor);
-  const hits = total
-    .map((point, index) => {
-      const contribution = contributions[index];
-      const earning = earnings[index];
-      const prior = priorPoints[index];
-      const label = formatAudMentions(
-        point.hover ??
-          [
-            `Earnings: ${earning?.amount ?? "0"} AUD`,
-            `Contributions: ${contribution?.amount ?? "0"} AUD`,
-            `Prior value: ${prior?.amount ?? "0"} AUD`,
-            `Account value: ${point.amount} AUD`,
-          ].join("\n"),
-      );
-      return `<circle class="chart-hit swatch-earn" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(label)}" cx="${xFor(point.date)}" cy="${yFor(point.amount)}" r="4"></circle>`;
+  const priorByDate = amountByDate(priorPoints);
+  const stackedByDate = amountByDate(stackedPoints);
+  const accountByDate = amountByDate(total);
+  const contributionLinePoints = contributions.map((point) => ({
+    date: point.date,
+    amount: stackedByDate.get(point.date) ?? point.amount,
+    hover: point.hover,
+  }));
+  const earningsAreaDates = accountForEarnings
+    .map((point) => point.date)
+    .filter((date) =>
+      contributionDates.has(date) ? stackedByDate.has(date) : priorPoints.length === 0 || priorByDate.has(date),
+    );
+  const priorArea =
+    priorPoints.length > 0
+      ? stackedAreaPath(
+          priorPoints.map((point) => point.date),
+          priorPoints.map(() => "0"),
+          priorPoints.map((point) => point.amount),
+          xFor,
+          yFor,
+        )
+      : "";
+  const contributionArea =
+    contributionLinePoints.length > 0
+      ? stackedAreaPath(
+          contributionLinePoints.map((point) => point.date),
+          contributionLinePoints.map((point) => priorByDate.get(point.date) ?? "0"),
+          contributionLinePoints.map((point) => point.amount),
+          xFor,
+          yFor,
+        )
+      : "";
+  const earningsArea =
+    earningsAreaDates.length > 0
+      ? stackedAreaPath(
+          earningsAreaDates,
+          earningsAreaDates.map((date) =>
+            contributionDates.has(date)
+              ? (stackedByDate.get(date) ?? "")
+              : (priorByDate.get(date) ?? (priorPoints.length === 0 ? "0" : "")),
+          ),
+          earningsAreaDates.map((date) => accountByDate.get(date) ?? ""),
+          xFor,
+          yFor,
+        )
+      : "";
+  const priorLine = priorPoints.length > 0 ? linePathFromPoints(priorPoints, xFor, yFor) : "";
+  const stackedLine = contributionLinePoints.length > 0 ? linePathFromPoints(contributionLinePoints, xFor, yFor) : "";
+  const earningsLine = accountForEarnings.length > 0 ? linePathFromPoints(accountForEarnings, xFor, yFor) : "";
+  const contributionsByDate = amountByDate(contributions);
+  const earningsByDate = amountByDate(earnings);
+  const totalByDate = new Map(total.map((point) => [point.date, point]));
+  const hitDates = [...new Set([...total.map((point) => point.date), ...contributions.map((point) => point.date)])].sort();
+  const hits = hitDates
+    .map((date) => {
+      const account = totalByDate.get(date);
+      const contribution = contributionsByDate.get(date);
+      const earning = earningsByDate.get(date);
+      const prior = priorByDate.get(date);
+      const parts = [
+        earning !== undefined ? `Earnings: ${earning} AUD` : "",
+        contribution !== undefined ? `Contributions: ${contribution} AUD` : "",
+        prior !== undefined ? `Prior value: ${prior} AUD` : "",
+        account !== undefined ? `Account value: ${account.amount} AUD` : "",
+      ].filter(Boolean);
+      const hover =
+        account?.hover && contribution !== undefined && earning !== undefined ? account.hover : parts.join("\n");
+      const label = formatAudMentions(hover);
+      const amount = account?.amount ?? contribution ?? "0";
+      const swatch = account ? "swatch-earn" : "swatch-contrib";
+      return `<circle class="chart-hit ${swatch}" data-date="${escapeHtml(date)}" data-label="${escapeHtml(label)}" cx="${xFor(date)}" cy="${yFor(amount)}" r="4"></circle>`;
     })
     .join("");
+  const legend = [
+    earnings.length > 0 ? `<span class="chart-legend-item"><i class="swatch-earn"></i>Earnings</span>` : "",
+    contributions.length > 0 ? `<span class="chart-legend-item"><i class="swatch-contrib"></i>Contributions</span>` : "",
+    priorPoints.length > 0 ? `<span class="chart-legend-item"><i class="swatch-prior"></i>Prior value</span>` : "",
+  ].join("");
+  const axisDates = rangeAxisDates(range.fromDate, range.toDate);
   return `
     <figure class="chart" id="contribution-earnings-chart">
       <figcaption>Earnings from contributions</figcaption>
       <p class="chart-note">${escapeHtml(note)}</p>
-      <div class="chart-legend">
-        <span class="chart-legend-item"><i class="swatch-earn"></i>Earnings</span>
-        <span class="chart-legend-item"><i class="swatch-contrib"></i>Contributions</span>
-        <span class="chart-legend-item"><i class="swatch-prior"></i>Prior value</span>
-      </div>
+      <div class="chart-legend">${legend}</div>
       <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Earnings from contributions">
         ${grid}
         <line class="chart-axis" x1="${padBox.left}" y1="${padBox.top}" x2="${padBox.left}" y2="${height - padBox.bottom}"></line>
         <line class="chart-zero" x1="${padBox.left}" y1="${zeroY}" x2="${width - padBox.right}" y2="${zeroY}"></line>
-        <path class="chart-area swatch-prior" d="${priorArea}"></path>
-        <path class="chart-area swatch-contrib" d="${contributionArea}"></path>
-        <path class="chart-area swatch-earn" d="${earningsArea}"></path>
-        <path class="chart-line swatch-prior" d="${priorLine}" fill="none" stroke-width="2"></path>
-        <path class="chart-line swatch-contrib" d="${stackedLine}" fill="none" stroke-width="2"></path>
-        <path class="chart-line swatch-earn" d="${earningsLine}" fill="none" stroke-width="2"></path>
+        ${priorArea ? `<path class="chart-area swatch-prior" d="${priorArea}"></path>` : ""}
+        ${contributionArea ? `<path class="chart-area swatch-contrib" d="${contributionArea}"></path>` : ""}
+        ${earningsArea ? `<path class="chart-area swatch-earn" d="${earningsArea}"></path>` : ""}
+        ${priorLine ? `<path class="chart-line swatch-prior" d="${priorLine}" fill="none" stroke-width="2"></path>` : ""}
+        ${stackedLine ? `<path class="chart-line swatch-contrib" d="${stackedLine}" fill="none" stroke-width="2"></path>` : ""}
+        ${earningsLine ? `<path class="chart-line swatch-earn" d="${earningsLine}" fill="none" stroke-width="2"></path>` : ""}
         ${hits}
-        ${monthAxisLabels(dates, xFor, height - 14)}
+        ${axisDates.length > 0 ? monthAxisLabels(axisDates, xFor, height - 14) : ""}
       </svg>
       <div class="chart-tooltip" hidden></div>
     </figure>
   `;
+}
+
+function amountByDate(points: ChartPoint[]): Map<string, string> {
+  return new Map(points.map((point) => [point.date, point.amount]));
+}
+
+function calendarX(
+  date: string,
+  fromDate: string,
+  toDate: string,
+  left: number,
+  innerWidth: number,
+  inset: number,
+): number {
+  const start = utcDay(fromDate);
+  const end = utcDay(toDate);
+  const value = utcDay(date);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    return left + innerWidth / 2;
+  }
+  const clamped = Math.min(end, Math.max(start, value));
+  return left + inset + ((clamped - start) / (end - start)) * (innerWidth - inset * 2);
+}
+
+function utcDay(date: string): number {
+  return Date.parse(`${date}T00:00:00Z`);
+}
+
+function rangeAxisDates(fromDate: string, toDate: string): string[] {
+  if (!fromDate || !toDate || fromDate > toDate) {
+    return [];
+  }
+  const dates: string[] = [];
+  const cursor = new Date(`${fromDate}T00:00:00Z`);
+  const end = utcDay(toDate);
+  while (cursor.getTime() <= end) {
+    dates.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return dates;
 }
 
 function stackedAreaPath(
@@ -239,28 +367,25 @@ function stackedAreaPath(
   xFor: (date: string) => number,
   yFor: (amount: string) => number,
 ): string {
-  if (dates.length === 0) {
+  const usable = dates
+    .map((date, index) => ({ date, lower: lower[index] ?? "", upper: upper[index] ?? "" }))
+    .filter((point) => point.lower && point.upper);
+  if (usable.length === 0) {
     return "";
   }
-  const forward = dates.map((date, index) => `${index === 0 ? "M" : "L"} ${xFor(date)} ${yFor(upper[index] ?? "0")}`);
-  const back = [...dates]
+  const forward = usable.map((point, index) => `${index === 0 ? "M" : "L"} ${xFor(point.date)} ${yFor(point.upper)}`);
+  const back = [...usable]
     .reverse()
-    .map((date, index) => {
-      const source = dates.length - 1 - index;
-      return `L ${xFor(date)} ${yFor(lower[source] ?? "0")}`;
-    });
+    .map((point) => `L ${xFor(point.date)} ${yFor(point.lower)}`);
   return `${forward.join(" ")} ${back.join(" ")} Z`;
 }
 
-function linePath(
-  dates: string[],
-  amounts: string[],
+function linePathFromPoints(
+  points: ChartPoint[],
   xFor: (date: string) => number,
   yFor: (amount: string) => number,
 ): string {
-  return dates
-    .map((date, index) => `${index === 0 ? "M" : "L"} ${xFor(date)} ${yFor(amounts[index] ?? "0")}`)
-    .join(" ");
+  return points.map((point, index) => `${index === 0 ? "M" : "L"} ${xFor(point.date)} ${yFor(point.amount)}`).join(" ");
 }
 
 function renderMovementsChart(charts: HistoryCharts): string {
@@ -574,11 +699,13 @@ function renderChart(
           ? "CPI-adjusted unit prices need stored unit prices and CPI history."
           : id === "rba-unit-price-chart"
             ? "RBA-rate-adjusted unit prices need stored unit prices and cash-rate history."
-            : id === "cpi-earnings-chart"
-              ? "CPI-adjusted earnings need a stored snapshot, holdings, daily unit prices, and CPI history."
-              : id === "rba-earnings-chart"
-                ? "RBA-adjusted earnings need a stored snapshot, holdings, daily unit prices, and cash-rate history."
-                : "No chart data in this range.";
+            : id === "cpi-portfolio-chart"
+              ? "CPI-adjusted portfolio value needs a stored snapshot, holdings, daily unit prices, and CPI history."
+              : id === "cpi-earnings-chart"
+                ? "CPI-adjusted earnings need a stored snapshot, holdings, daily unit prices, and CPI history."
+                : id === "rba-earnings-chart"
+                  ? "RBA-adjusted earnings need a stored snapshot, holdings, daily unit prices, and cash-rate history."
+                  : "No chart data in this range.";
     return `
       <figure class="chart" id="${id}">
         <figcaption>${escapeHtml(title)}</figcaption>

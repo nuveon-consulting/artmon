@@ -1,21 +1,27 @@
 import { logInfo } from "../log.js";
-import type { SourceTransaction } from "../types.js";
+import type { BalancePoint, SourceTransaction } from "../types.js";
 import type { PortalPage } from "./page.js";
 import { parseStatementsHtml } from "./parse-html.js";
-import { isAnnualStatementDocument, parseStatementText } from "./parse-statement.js";
+import { isAnnualStatementDocument, parseStatementBalances, parseStatementText } from "./parse-statement.js";
 import { extractPdfText } from "./pdf-text.js";
 import { STATEMENT_PAGE_SIZE, documentDownloadUrl, statementsListUrl } from "./urls.js";
 
 export type PdfTextExtractor = (bytes: Uint8Array) => Promise<string>;
 
+export interface StatementCollection {
+  rows: SourceTransaction[];
+  balances: BalancePoint[];
+}
+
 export async function collectStatementTransactions(
   page: PortalPage,
   extractText: PdfTextExtractor = extractPdfText,
-): Promise<SourceTransaction[]> {
+): Promise<StatementCollection> {
   const documents = await listStatementDocuments(page);
   const annual = documents.filter((document) => isAnnualStatementDocument(document.description, document.fileType));
   logInfo("statement list read", { documents: documents.length, annual: annual.length });
   const rows: SourceTransaction[] = [];
+  const balances = new Map<string, string>();
   let downloaded = 0;
   for (const document of annual) {
     const download = await page.fetchBytes(documentDownloadUrl(document.documentId));
@@ -24,11 +30,24 @@ export async function collectStatementTransactions(
     }
     const text = await extractText(download.bytes);
     rows.push(...parseStatementText(text));
+    for (const point of parseStatementBalances(text)) {
+      balances.set(point.date, point.amount);
+    }
     downloaded += 1;
-    logInfo("statement parsed", { downloaded, remaining: annual.length - downloaded, rows: rows.length });
+    logInfo("statement parsed", {
+      downloaded,
+      remaining: annual.length - downloaded,
+      rows: rows.length,
+      balances: balances.size,
+    });
     await yieldToEventLoop();
   }
-  return rows;
+  return {
+    rows,
+    balances: [...balances.entries()]
+      .map(([date, amount]) => ({ date, amount }))
+      .sort((left, right) => left.date.localeCompare(right.date)),
+  };
 }
 
 async function listStatementDocuments(page: PortalPage) {

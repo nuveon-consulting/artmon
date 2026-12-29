@@ -13,6 +13,7 @@ export type ReportPage =
   | "rba-adjusted"
   | "movements"
   | "contribution-earnings"
+  | "cpi-adjusted-portfolio"
   | "cpi-adjusted-earnings"
   | "rba-adjusted-earnings";
 
@@ -34,6 +35,7 @@ export const REPORT_PAGES: Array<{ id: ReportPage; label: string }> = [
   { id: "rba-adjusted", label: "RBA-adjusted unit prices" },
   { id: "movements", label: "Fees, contributions and tax" },
   { id: "contribution-earnings", label: "Earnings from contributions" },
+  { id: "cpi-adjusted-portfolio", label: "CPI-adjusted portfolio value" },
   { id: "cpi-adjusted-earnings", label: "CPI-adjusted earnings" },
   { id: "rba-adjusted-earnings", label: "RBA-adjusted earnings" },
 ];

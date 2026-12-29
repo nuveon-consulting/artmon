@@ -312,7 +312,7 @@ Each statement row includes an issued date, a description, a file type, and a do
 GET https://secure.australianretirementtrust.com.au/MemberOnline/MemberPortal/Document/Download?documentId=&isCdmsDocument=True
 ```
 
-Annual Statement, Member Statement, and Annual statement notification PDFs contain the older history. Observed statement layouts list employer contributions with a received date, contribution amount, and contribution tax, plus monthly or annual administration fees and insurance premiums. Statement PDFs are parsed in memory and are not stored in SQLite. Live document ids and statement contents are not recorded here.
+Annual Statement, Member Statement, and Annual statement notification PDFs contain the older history. Observed statement layouts list employer contributions with a received date, contribution amount, and contribution tax, plus monthly or annual administration fees and insurance premiums. Recent ART annual statements also show a starting balance on 1 July, a finishing balance on 30 June, and the same balances in the account summary. Older statements may label those figures as opening balance and closing balance. Statement PDFs are parsed in memory and are not stored in SQLite. Live document ids and statement contents are not recorded here.
 
 ### Other authenticated endpoints seen
 
@@ -335,7 +335,7 @@ Write APIs for switches, nominations, and insurance changes exist in the React b
 | `SINSPREM`, summary `Insurance premiums` | fees |
 | `EMPCONTRIB`, `SSCONTRIB`, `MEMCONTRIB`, `GOVCOCONTIB`, `LISCONTRIBUTION`, `SUPATO`, `STRANSFER` | contributions |
 | `STAX`, summary `Taxes`, contributions-tax level-2 labels | tax |
-| Annual and member statement PDFs | older contributions, tax, fees, and insurance |
+| Annual and member statement PDFs | older contributions, tax, fees, insurance, and opening and closing balances |
 | `memberconscontributions` descriptions | contributions summary, not a substitute for dated ledger rows |
 
 Dashboard `lastTransactions[].transactionType` was numeric. Prefer the transaction-history type codes and descriptions for classification.

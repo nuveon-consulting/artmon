@@ -1,5 +1,5 @@
 import { compareMoney, normalizeMoney } from "../money.js";
-import type { SourceTransaction } from "../types.js";
+import type { BalancePoint, SourceTransaction } from "../types.js";
 
 const MAX_STATEMENT_FEE = "10000";
 
@@ -40,6 +40,31 @@ export function parseStatementText(text: string): SourceTransaction[] {
   rows.push(...annualFeeRows(normalized));
   rows.push(...taxAdjustmentRows(normalized));
   return dedupe(rows);
+}
+
+export function parseStatementBalances(text: string): BalancePoint[] {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return [];
+  }
+  const points = new Map<string, string>();
+  const labelPattern =
+    /\b(?:your starting balance|your finishing balance|balance on|balance as at|opening balance|closing balance)\b/gi;
+  for (const match of normalized.matchAll(labelPattern)) {
+    if (match.index === undefined) {
+      continue;
+    }
+    const window = normalized.slice(match.index, match.index + 96);
+    const amount = firstMoney(window);
+    const date = firstFlexibleDate(window);
+    if (!amount || !date) {
+      continue;
+    }
+    points.set(date, amount);
+  }
+  return [...points.entries()]
+    .map(([date, amount]) => ({ date, amount }))
+    .sort((left, right) => left.date.localeCompare(right.date));
 }
 
 export function isAnnualStatementDocument(description: string, fileType: string): boolean {
@@ -300,6 +325,26 @@ function parseMoney(value: string): string {
   } catch {
     return "";
   }
+}
+
+function firstMoney(text: string): string {
+  const match = text.match(MONEY_PATTERN);
+  return match ? parseMoney(match[0]) : "";
+}
+
+function firstFlexibleDate(text: string): string {
+  const au = text.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/);
+  if (au) {
+    return auDate(au[1], au[2], au[3]);
+  }
+  const named = text.match(
+    /\b(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})\b/i,
+  );
+  if (!named) {
+    return "";
+  }
+  const month = MONTHS[named[2].toLowerCase()] ?? "";
+  return month ? auDate(named[1], month, named[3]) : "";
 }
 
 function auDate(day: string, month: string, year: string): string {

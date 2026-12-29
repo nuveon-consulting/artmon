@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { addMoney } from "../electron/money.js";
 import {
   cashFlowAdjustedPerformance,
   contributionEarningsSeries,
   cpiAdjustedEarnings,
   cpiAdjustedEarningsReturnRate,
+  cpiAdjustedPortfolioValue,
   cpiAdjustedUnitPrices,
   cashIndexOnOrBefore,
   cpiOnOrBefore,
@@ -134,10 +136,8 @@ test("offsets unit prices by historic and current CPI", () => {
     ],
     cpi,
   );
-  assert.equal(charts.cpiAdjustedUnitPrices[0]?.points[0]?.amount, "110");
-  assert.equal(charts.cpiAdjustedUnitPrices[0]?.points[1]?.amount, "121");
-  assert.equal(charts.cpiBenchmarks[0]?.points[0]?.amount, "110");
-  assert.equal(charts.cpiBenchmarks[0]?.points[1]?.amount, "110");
+  assert.equal(charts.cpiAdjustedUnitPrices[0]?.points[0]?.amount, "100");
+  assert.equal(charts.cpiAdjustedUnitPrices[0]?.points[1]?.amount, "110");
   assert.equal(charts.cpiAdjustedTrends[0]?.points.length, 2);
   assert.equal(charts.cpiAdjustedTrends[0]?.points[0]?.date, "2026-06-30");
   assert.equal(charts.cpiAdjustedTrends[0]?.points[1]?.date, "2026-09-30");
@@ -145,9 +145,10 @@ test("offsets unit prices by historic and current CPI", () => {
     [{ name: "Balanced", points: [{ date: "2026-06-30", amount: "2.5" }] }],
     cpi,
   );
-  assert.equal(decimalAdjusted.adjusted[0]?.points[0]?.amount, "2.75");
+  assert.equal(decimalAdjusted.adjusted[0]?.points[0]?.amount, "2.5");
   const adjusted = cpiAdjustedUnitPrices(charts.unitPrices, cpi);
   assert.match(adjusted.adjusted[0]?.points[0]?.hover ?? "", /CPI 100 on 2026-06-30/);
+  assert.match(adjusted.adjusted[0]?.points[1]?.hover ?? "", /Base CPI 100 on 2026-06-30/);
 });
 
 test("offsets unit prices by the historic and current RBA cash rate index", () => {
@@ -169,13 +170,12 @@ test("offsets unit prices by the historic and current RBA cash rate index", () =
     [],
     cashIndex,
   );
-  assert.equal(charts.rbaAdjustedUnitPrices[0]?.points[0]?.amount, "110");
-  assert.equal(charts.rbaAdjustedUnitPrices[0]?.points[1]?.amount, "121");
-  assert.equal(charts.rbaBenchmarks[0]?.points[0]?.amount, "110");
-  assert.equal(charts.rbaBenchmarks[0]?.points[1]?.amount, "110");
+  assert.equal(charts.rbaAdjustedUnitPrices[0]?.points[0]?.amount, "100");
+  assert.equal(charts.rbaAdjustedUnitPrices[0]?.points[1]?.amount, "110");
   assert.equal(charts.rbaAdjustedTrends[0]?.points.length, 2);
   const adjusted = rbaAdjustedUnitPrices(charts.unitPrices, cashIndex);
   assert.match(adjusted.adjusted[0]?.points[0]?.hover ?? "", /Cash rate index 100 on 2026-06-30/);
+  assert.match(adjusted.adjusted[0]?.points[1]?.hover ?? "", /Base cash rate index 100 on 2026-06-30/);
 });
 
 test("fits a unit-price trend and reports the effective annual growth rate", () => {
@@ -234,6 +234,32 @@ test("stacks earnings, contributions, and prior value back from the snapshot", (
   assert.equal(series.stacked[1]?.amount, "100000");
   assert.equal(series.prior[1]?.amount, "99575");
   assert.equal(series.total[1]?.amount, "110000");
+});
+
+test("omits contribution points before contribution history and when none exist", () => {
+  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "110000", "110");
+  const prices = [
+    { optionCode: "BAL", optionName: "Balanced", date: "2026-12-01", unitPrice: "100" },
+    { optionCode: "BAL", optionName: "Balanced", date: "2026-12-10", unitPrice: "100" },
+    { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+  ];
+  const withLateContribution = contributionEarningsSeries(
+    [row("2026-12-10", "500", "contribution", "employer_sg")],
+    [],
+    prices,
+    held,
+    { fromDate: "2026-12-01", toDate: "2026-12-31" },
+  );
+  assert.equal(withLateContribution.earnings[0]?.date, "2026-12-01");
+  assert.equal(withLateContribution.contributions[0]?.date, "2026-12-10");
+  assert.equal(withLateContribution.contributions.at(-1)?.date, "2026-12-23");
+  const withoutContributions = contributionEarningsSeries([], [], prices, held, {
+    fromDate: "2026-12-01",
+    toDate: "2026-12-31",
+  });
+  assert.equal(withoutContributions.contributions.length, 0);
+  assert.equal(withoutContributions.earnings.length, 3);
+  assert.equal(withoutContributions.total.length, 3);
 });
 
 test("increases cumulative contributions when a later contribution arrives", () => {
@@ -312,6 +338,132 @@ test("lets fees reduce reconstructed account value without reducing the contribu
   assert.equal(series.total[2]?.amount, "109989");
 });
 
+test("shows contributions when reconstructed earnings start later", () => {
+  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "110000", "110");
+  const series = contributionEarningsSeries(
+    [row("2014-12-01", "500", "contribution", "employer_sg")],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-20", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+    ],
+    held,
+    { fromDate: "2014-12-01", toDate: "2026-12-31" },
+  );
+  assert.equal(series.contributions[0]?.date, "2014-12-01");
+  assert.equal(series.contributions[0]?.amount, "500");
+  assert.equal(series.contributions.find((point) => point.date === "2014-12-10")?.amount, "500");
+  assert.equal(series.earnings[0]?.date, "2014-12-01");
+  assert.equal(series.total[0]?.date, "2014-12-01");
+  assert.equal(series.prior.length, 0);
+  assert.equal(series.stacked[0]?.amount, "500");
+  assert.equal(series.total.find((point) => point.date === "2026-12-20")?.amount, "100000");
+});
+
+test("omits prior value when contribution history starts from zero", () => {
+  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "110000", "110");
+  const series = contributionEarningsSeries(
+    [row("2014-12-01", "500", "contribution", "employer_sg")],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-20", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+    ],
+    held,
+    { fromDate: "2014-12-01", toDate: "2026-12-31" },
+  );
+  assert.equal(series.contributions[0]?.date, "2014-12-01");
+  assert.equal(series.prior.length, 0);
+  assert.equal(series.stacked[0]?.amount, "500");
+  assert.equal(series.stacked.find((point) => point.date === "2026-12-20")?.amount, "500");
+});
+
+test("extrapolates account value from contributions with compounding before reconstructed earnings", () => {
+  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "110000", "110");
+  const series = contributionEarningsSeries(
+    [row("2014-12-01", "500", "contribution", "employer_sg")],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-20", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+    ],
+    held,
+    { fromDate: "2014-12-01", toDate: "2026-12-31" },
+  );
+  const before = series.total.find((point) => point.date === "2020-12-01");
+  const reconstructed = series.total.find((point) => point.date === "2026-12-20");
+  assert.equal(series.contributions.find((point) => point.date === "2020-12-01")?.amount, "500");
+  assert.ok(before);
+  assert.equal(reconstructed?.amount, "100000");
+  assert.equal(
+    addMoney(series.earnings.find((point) => point.date === "2020-12-01")?.amount ?? "0", "500"),
+    before?.amount,
+  );
+  const withoutExtrapolation = contributionEarningsSeries(
+    [row("2014-12-01", "500", "contribution", "employer_sg")],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-20", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+    ],
+    held,
+    { fromDate: "2014-12-01", toDate: "2026-12-31" },
+    { extrapolate: false },
+  );
+  assert.equal(withoutExtrapolation.total[0]?.date, "2026-12-20");
+});
+
+test("anchors extrapolated account value to stored historic balances", () => {
+  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "110000", "110");
+  const series = contributionEarningsSeries(
+    [row("2014-12-01", "500", "contribution", "employer_sg")],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-20", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+    ],
+    held,
+    { fromDate: "2014-12-01", toDate: "2026-12-31" },
+    { balances: [{ date: "2020-06-30", amount: "20000" }] },
+  );
+  assert.equal(series.total.find((point) => point.date === "2020-06-30")?.amount, "20000");
+  assert.equal(series.total.find((point) => point.date === "2026-12-20")?.amount, "100000");
+  assert.ok(series.total.find((point) => point.date === "2018-06-30"));
+});
+
+test("keeps prior value when reconstructed history starts before contributions", () => {
+  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "110000", "110");
+  const series = contributionEarningsSeries(
+    [row("2026-12-10", "500", "contribution", "employer_sg")],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-01", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-10", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+    ],
+    held,
+    { fromDate: "2026-12-01", toDate: "2026-12-31" },
+  );
+  assert.equal(series.contributions[0]?.date, "2026-12-10");
+  assert.equal(series.prior[0]?.date, "2026-12-01");
+  assert.ok(series.prior.length > 0);
+});
+
+test("shows contributions when reconstructed earnings are missing", () => {
+  const series = contributionEarningsSeries(
+    [row("2026-12-10", "500", "contribution", "employer_sg")],
+    [],
+    [],
+    snapshot("2026-12-23T01:00:00Z", "2026-12-23", "110000", "110"),
+    { fromDate: "2026-12-01", toDate: "2026-12-31" },
+  );
+  assert.equal(series.contributions[0]?.date, "2026-12-10");
+  assert.equal(series.contributions[0]?.amount, "500");
+  assert.equal(series.earnings.length, 0);
+  assert.equal(series.total.length, 0);
+  assert.equal(series.prior.length, 0);
+});
+
 test("increases cumulative earnings when later unit prices rise", () => {
   const held = snapshot("2026-12-24T01:00:00Z", "2026-12-24", "120000", "120");
   const series = contributionEarningsSeries(
@@ -334,7 +486,7 @@ test("increases cumulative earnings when later unit prices rise", () => {
   assert.equal(series.total[2]?.amount, "120000");
 });
 
-test("restates earnings in current purchasing power", () => {
+test("restates earnings in the purchasing power of the first date", () => {
   const held = snapshot("2026-12-24T01:00:00Z", "2026-12-24", "120000", "120");
   const series = contributionEarningsSeries(
     [row("2026-12-10", "500", "contribution", "employer_sg")],
@@ -353,14 +505,36 @@ test("restates earnings in current purchasing power", () => {
     { date: "2026-12-24", indexValue: "110", frequency: "monthly" },
   ]);
   assert.equal(adjusted[0]?.amount, "0");
-  assert.equal(adjusted[1]?.amount, "11000");
-  assert.equal(adjusted[2]?.amount, "20000");
+  assert.equal(adjusted[1]?.amount, "10000");
+  assert.equal(adjusted[2]?.amount, "18181.82");
+  assert.notEqual(adjusted[2]?.amount, series.earnings[2]?.amount);
   assert.match(adjusted[1]?.hover ?? "", /CPI 100 on 2026-12-23/);
+  assert.match(adjusted[2]?.hover ?? "", /Base CPI 100 on 2026-12-10/);
   assert.equal(cpiAdjustedEarnings(series.earnings, []).length, 0);
   const trend = earningsTrend({ name: "Earnings", points: adjusted });
   assert.ok(trend);
   assert.equal(trend.points.length, 3);
   assert.equal(trend.annualRatePercent, "");
+});
+
+test("restates portfolio value in the purchasing power of the first date", () => {
+  const adjusted = cpiAdjustedPortfolioValue(
+    [
+      { date: "2026-06-30", amount: "90000" },
+      { date: "2026-07-31", amount: "95000" },
+      { date: "2026-09-30", amount: "100000" },
+    ],
+    [
+      { date: "2026-06-30", indexValue: "100", frequency: "monthly" },
+      { date: "2026-07-31", indexValue: "100", frequency: "monthly" },
+      { date: "2026-09-30", indexValue: "110", frequency: "monthly" },
+    ],
+  );
+  assert.equal(adjusted[0]?.amount, "90000");
+  assert.equal(adjusted[1]?.amount, "95000");
+  assert.equal(adjusted[2]?.amount, "90909.09");
+  assert.match(adjusted[2]?.hover ?? "", /Portfolio value: 100000 AUD/);
+  assert.equal(cpiAdjustedPortfolioValue([{ date: "2026-09-30", amount: "100000" }], []).length, 0);
 });
 
 test("reports the CPI-adjusted annual investment return for earnings", () => {
@@ -410,9 +584,11 @@ test("restates earnings against the RBA cash rate index", () => {
     { date: "2026-12-24", indexValue: "110" },
   ]);
   assert.equal(adjusted[0]?.amount, "0");
-  assert.equal(adjusted[1]?.amount, "11000");
-  assert.equal(adjusted[2]?.amount, "20000");
+  assert.equal(adjusted[1]?.amount, "10000");
+  assert.equal(adjusted[2]?.amount, "18181.82");
+  assert.notEqual(adjusted[2]?.amount, series.earnings[2]?.amount);
   assert.match(adjusted[1]?.hover ?? "", /Cash rate index 100 on 2026-12-23/);
+  assert.match(adjusted[2]?.hover ?? "", /Base Cash rate index 100 on 2026-12-10/);
   assert.equal(rbaAdjustedEarnings(series.earnings, []).length, 0);
   const trend = earningsTrend({ name: "Earnings", points: adjusted });
   assert.ok(trend);

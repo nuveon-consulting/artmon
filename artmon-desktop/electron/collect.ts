@@ -6,6 +6,7 @@ import { collectStatementTransactions, type PdfTextExtractor } from "./art/state
 import {
   HISTORY_START,
   INCREMENTAL_OVERLAP_DAYS,
+  STATEMENT_BALANCES_BACKFILLED_KEY,
   STATEMENTS_BACKFILLED_KEY,
   shiftIsoDate,
   transactionHtmlStart,
@@ -14,7 +15,7 @@ import { classifySnapshotDelta, classifyTransaction, ledgerTable } from "./class
 import type { ArtmonDb } from "./db.js";
 import { runId } from "./identity.js";
 import { logError, logInfo, logWarn } from "./log.js";
-import type { Holding, LedgerRow, RunLog, SourceTransaction, UnitPricePoint } from "./types.js";
+import type { BalancePoint, Holding, LedgerRow, RunLog, SourceTransaction, UnitPricePoint } from "./types.js";
 
 export interface CollectOptions {
   fetchUnitPrices?: (holdings: Holding[]) => Promise<UnitPricePoint[]>;
@@ -53,6 +54,7 @@ export async function collectAndStore(
       throw Object.assign(new Error("ART session expired"), { errorClass: "auth_failure" });
     }
     const statementsBackfilled = db.getState(STATEMENTS_BACKFILLED_KEY) === "1";
+    const statementBalancesBackfilled = db.getState(STATEMENT_BALANCES_BACKFILLED_KEY) === "1";
     const incremental = db.hasLedgerHistory() && statementsBackfilled;
     const latestLedger = db.latestLedgerDate();
     const fromDate =
@@ -70,14 +72,14 @@ export async function collectAndStore(
     });
     let statementError = "";
     let statementRows: SourceTransaction[] = [];
-    if (!statementsBackfilled) {
+    let statementBalances: BalancePoint[] = [];
+    if (!statementsBackfilled || !statementBalancesBackfilled) {
       try {
         reportProgress("Downloading older statements");
-        statementRows = statementRowsBeforeHtmlWindow(
-          await collectStatementTransactions(page, options.extractPdfText),
-          payloads.transactions,
-        );
-        logInfo("statement backfill finished", { rows: statementRows.length });
+        const statements = await collectStatementTransactions(page, options.extractPdfText);
+        statementRows = statementRowsBeforeHtmlWindow(statements.rows, payloads.transactions);
+        statementBalances = statements.balances;
+        logInfo("statement backfill finished", { rows: statementRows.length, balances: statementBalances.length });
       } catch (error) {
         statementError = safeStepError("statements", error);
         logWarn("statement backfill failed", { error: statementError });
@@ -94,6 +96,7 @@ export async function collectAndStore(
     });
     db.upsertBalanceHistory(
       [
+        ...statementBalances,
         ...historicalBalancesFromDashboard(payloads.dashboard),
         { date: snapshot.balanceDate, amount: snapshot.accountBalance },
       ],
@@ -123,6 +126,9 @@ export async function collectAndStore(
     db.ingestCollection(snapshot, ledgers, run);
     if (!statementsBackfilled && !statementError) {
       db.setSyncState(STATEMENTS_BACKFILLED_KEY, "1");
+    }
+    if (!statementError && statementBalances.length > 0) {
+      db.setSyncState(STATEMENT_BALANCES_BACKFILLED_KEY, "1");
     }
     try {
       await refreshHeldUnitPrices(db, snapshot.holdings, capturedAt, options.fetchUnitPrices);

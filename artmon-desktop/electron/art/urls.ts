@@ -43,6 +43,7 @@ export const DOCUMENT_DOWNLOAD_PATH = "/MemberOnline/MemberPortal/Document/Downl
 export const STATEMENT_PAGE_SIZE = 100;
 export const INCREMENTAL_OVERLAP_DAYS = 45;
 export const STATEMENTS_BACKFILLED_KEY = "statements_backfilled";
+export const STATEMENT_BALANCES_BACKFILLED_KEY = "statement_balances_backfilled";
 
 export function transactionDetailsRequest(input: {
   fromDate: string;

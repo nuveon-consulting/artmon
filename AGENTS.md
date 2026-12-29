@@ -12,7 +12,7 @@ There is one program:
 | --- | --- |
 | `artmon-desktop` | Electron desktop application written in TypeScript. It guides the owner through ART Member Online authentication, reads the member-portal backends, classifies movements, and writes history into an integrated local SQLite database. |
 
-Read `README.md` before changing behaviour. The README is the product description; this file is the implementation contract. Discovered Member Online APIs and authentication are recorded in [`docs/art-member-portal.md`](docs/art-member-portal.md). The contributions ledger is recorded in [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md).
+Read `README.md` before changing behaviour. The README is the product description; this file is the implementation contract. Discovered Member Online APIs and authentication are recorded in [`docs/art-member-portal.md`](docs/art-member-portal.md). The contributions ledger is recorded in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 This repository may still be documentation-only. When scaffolding, follow the layout in `README.md`. Local tool setup is `./scripts/setup-dev.sh`, which prefers Homebrew for Node.js, npm, TypeScript, and GitVersion. The **Debug artmon** profile builds the app and launches Electron. The release pipeline sets the packaged version.
 

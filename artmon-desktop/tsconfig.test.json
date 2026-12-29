@@ -14,6 +14,6 @@
     "sourceMap": true,
     "resolveJsonModule": true
   },
-  "include": ["electron/**/*.ts", "tests/**/*.ts", "src/lib/currency.ts"],
+  "include": ["electron/**/*.ts", "tests/**/*.ts", "src/lib/currency.ts", "src/views/charts.ts"],
   "exclude": ["dist", "dist-test", "node_modules"]
 }

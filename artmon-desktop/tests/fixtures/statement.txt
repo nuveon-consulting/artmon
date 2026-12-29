@@ -1,4 +1,6 @@
 Annual statement 1 July 2023 - 30 June 2024
+Your starting balance $1000.00 on 1 July 2023
+Balance on 1 July 2023 $1000.00
 Employer contributions Date Received from Contribution amount Contribution tax Contribution amount after tax
 15/08/2023 Example Employer $500.00 $75.00 $425.00
 Total $500.00 $75.00 $425.00
@@ -8,5 +10,7 @@ Administration fees and costs
 July 2023 $1.50 $8.50 $10.00
 Insurance premiums
 July 2023 $20.00
+Balance on 30 June 2024 $1800.00
+Your finishing balance $1800.00 on 30 June 2024
 Employer contributions Date Received from Contribution amount Contribution tax Contribution amount after tax
 10/12/2026 Example Employer $500.00 $75.00 $425.00

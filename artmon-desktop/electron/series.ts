@@ -1,4 +1,4 @@
-import { addMoney, divideMoney, multiplyMoney, normalizeMoney, subtractMoney } from "./money.js";
+import { addMoney, compareMoney, divideMoney, multiplyMoney, normalizeMoney, subtractMoney } from "./money.js";
 import type {
   BalancePoint,
   CashIndexPoint,
@@ -305,8 +305,12 @@ export function historyCharts(
     contributions: dailyTotals(contributions.filter((row) => row.kind === "contribution")),
     tax: dailyTotals(contributions.filter((row) => row.kind === "tax")),
     contributionEarnings: emptyContributionEarnings(),
+    reconstructedEarnings: [],
     cpiAdjustedEarnings: [],
     cpiAdjustedEarningsTrends: [],
+    cpiPortfolioValue: [],
+    cpiAdjustedPortfolioValue: [],
+    cpiAdjustedPortfolioTrends: [],
     rbaAdjustedEarnings: [],
     rbaAdjustedEarningsTrends: [],
   };
@@ -322,16 +326,111 @@ export function contributionEarningsSeries(
   unitPrices: UnitPricePoint[],
   snapshot: Snapshot | null,
   range: HistoryQuery,
+  options: { extrapolate?: boolean; balances?: BalancePoint[] } = {},
 ): ContributionEarningsChart {
-  if (!snapshot) {
-    return emptyContributionEarnings();
-  }
-  const values = reconstructAccountValues(contributionRows, feeRows, unitPrices, snapshot);
-  if (values.length === 0) {
-    return emptyContributionEarnings();
-  }
-  const dailyEarnings = dailyEarningsByDate(values, contributionRows, feeRows);
+  const extrapolate = options.extrapolate !== false;
+  const values = snapshot ? reconstructAccountValues(contributionRows, feeRows, unitPrices, snapshot) : [];
   const dailyContributions = dailyContributionTotals(contributionRows);
+  const firstContributionDate = firstContributionHistoryDate(contributionRows);
+  const reconstructed = values.length > 0 ? reconstructedContributionEarnings(values, contributionRows, feeRows, dailyContributions) : [];
+  const estimated = extrapolate
+    ? extrapolateContributionEarnings(
+        reconstructed,
+        contributionRows,
+        feeRows,
+        dailyContributions,
+        firstContributionDate,
+        options.balances ?? [],
+      )
+    : [];
+  const displayed = [...estimated, ...reconstructed].filter(
+    (point) => point.date >= range.fromDate && point.date <= range.toDate,
+  );
+  const contributions = contributionChartPoints(
+    dailyContributions,
+    firstContributionDate,
+    displayed,
+    reconstructed.map((point) => point.date),
+    range,
+  );
+  if (displayed.length === 0) {
+    return contributions.length === 0
+      ? emptyContributionEarnings()
+      : { contributions, earnings: [], stacked: [], prior: [], total: [] };
+  }
+  const showPrior = !contributionHistoryStartsFromZero(firstContributionDate, reconstructed);
+  const earnings: ChartPoint[] = [];
+  const stacked: ChartPoint[] = [];
+  const prior: ChartPoint[] = [];
+  const total: ChartPoint[] = [];
+  for (const point of displayed) {
+    const stackedAmount = showPrior ? point.stackedAmount : point.contributionAmount;
+    earnings.push({
+      date: point.date,
+      amount: point.earned,
+      hover: `${point.estimated ? "Estimated earnings" : "Earnings"}: ${point.earned} AUD`,
+    });
+    stacked.push({
+      date: point.date,
+      amount: stackedAmount,
+      hover: showPrior
+        ? `Prior value and contributions: ${stackedAmount} AUD`
+        : `Contributions: ${stackedAmount} AUD`,
+    });
+    if (showPrior) {
+      prior.push({
+        date: point.date,
+        amount: point.priorAmount,
+        hover: `Prior value: ${point.priorAmount} AUD`,
+      });
+    }
+    total.push({
+      date: point.date,
+      amount: point.totalAmount,
+      hover: [
+        `${point.estimated ? "Estimated earnings" : "Earnings"}: ${point.earned} AUD`,
+        `Contributions: ${point.contributionAmount} AUD`,
+        showPrior ? `Prior value: ${point.priorAmount} AUD` : "",
+        `${point.estimated ? "Estimated account value" : "Account value"}: ${point.totalAmount} AUD`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    });
+  }
+  return { contributions, earnings, stacked, prior, total };
+}
+
+function contributionHistoryStartsFromZero(
+  firstContributionDate: string,
+  reconstructed: ReconstructedContributionEarnings[],
+): boolean {
+  if (!firstContributionDate) {
+    return false;
+  }
+  const firstReconstruction = reconstructed[0]?.date ?? "";
+  if (!firstReconstruction || firstContributionDate < firstReconstruction) {
+    return true;
+  }
+  return reconstructed.every((point) => compareMoney(point.priorAmount, "0") === 0);
+}
+
+type ReconstructedContributionEarnings = {
+  date: string;
+  contributionAmount: string;
+  earned: string;
+  stackedAmount: string;
+  priorAmount: string;
+  totalAmount: string;
+  estimated?: boolean;
+};
+
+function reconstructedContributionEarnings(
+  values: Array<{ date: string; amount: string }>,
+  contributionRows: LedgerRow[],
+  feeRows: LedgerRow[],
+  dailyContributions: Map<string, string>,
+): ReconstructedContributionEarnings[] {
+  const dailyEarnings = dailyEarningsByDate(values, contributionRows, feeRows);
   const last = values[values.length - 1];
   let contributionAggregate = "0";
   let earningsAggregate = "0";
@@ -343,14 +442,7 @@ export function contributionEarningsSeries(
   for (const point of values) {
     earningsAggregate = addMoney(earningsAggregate, dailyEarnings.get(point.date) ?? "0");
   }
-  const backwards: Array<{
-    date: string;
-    contributionAmount: string;
-    earned: string;
-    stackedAmount: string;
-    priorAmount: string;
-    totalAmount: string;
-  }> = [];
+  const backwards: ReconstructedContributionEarnings[] = [];
   for (let index = values.length - 1; index >= 0; index -= 1) {
     const point = values[index];
     const contributionAmount = cents(contributionAggregate);
@@ -373,121 +465,357 @@ export function contributionEarningsSeries(
     );
     earningsAggregate = subtractMoney(earningsAggregate, dailyEarnings.get(point.date) ?? "0");
   }
-  const displayed = backwards
-    .slice()
-    .reverse()
-    .filter((point) => point.date >= range.fromDate && point.date <= range.toDate);
-  if (displayed.length === 0) {
-    return emptyContributionEarnings();
+  return backwards.reverse();
+}
+
+function extrapolateContributionEarnings(
+  reconstructed: ReconstructedContributionEarnings[],
+  contributionRows: LedgerRow[],
+  feeRows: LedgerRow[],
+  dailyContributions: Map<string, string>,
+  firstContributionDate: string,
+  balances: BalancePoint[],
+): ReconstructedContributionEarnings[] {
+  const anchor = reconstructed[0];
+  if (!anchor || !firstContributionDate || firstContributionDate >= anchor.date) {
+    return [];
   }
-  const contributions: ChartPoint[] = [];
-  const earnings: ChartPoint[] = [];
-  const stacked: ChartPoint[] = [];
-  const prior: ChartPoint[] = [];
-  const total: ChartPoint[] = [];
-  for (const point of displayed) {
-    contributions.push({
+  const cashFlows = dailyAccountCashFlows(contributionRows, feeRows);
+  const known = knownBalancesBefore(balances, firstContributionDate, anchor.date);
+  const simulated = simulateAnchoredBalances(cashFlows, firstContributionDate, anchor.date, anchor.totalAmount, known);
+  if (simulated.length === 0) {
+    return [];
+  }
+  const points: ReconstructedContributionEarnings[] = [];
+  let contributionAggregate = "0";
+  for (const point of simulated) {
+    if (point.date >= anchor.date) {
+      break;
+    }
+    contributionAggregate = addMoney(contributionAggregate, dailyContributions.get(point.date) ?? "0");
+    const contributionAmount = cents(contributionAggregate);
+    const totalAmount = cents(point.amount);
+    const earned = cents(subtractMoney(totalAmount, contributionAmount));
+    points.push({
       date: point.date,
-      amount: point.contributionAmount,
-      hover: `Contributions: ${point.contributionAmount} AUD`,
-    });
-    earnings.push({
-      date: point.date,
-      amount: point.earned,
-      hover: `Earnings: ${point.earned} AUD`,
-    });
-    stacked.push({
-      date: point.date,
-      amount: point.stackedAmount,
-      hover: `Prior value and contributions: ${point.stackedAmount} AUD`,
-    });
-    prior.push({
-      date: point.date,
-      amount: point.priorAmount,
-      hover: `Prior value: ${point.priorAmount} AUD`,
-    });
-    total.push({
-      date: point.date,
-      amount: point.totalAmount,
-      hover: [
-        `Earnings: ${point.earned} AUD`,
-        `Contributions: ${point.contributionAmount} AUD`,
-        `Prior value: ${point.priorAmount} AUD`,
-        `Account value: ${point.totalAmount} AUD`,
-      ].join("\n"),
+      contributionAmount,
+      earned,
+      stackedAmount: contributionAmount,
+      priorAmount: "0",
+      totalAmount,
+      estimated: true,
     });
   }
-  return { contributions, earnings, stacked, prior, total };
+  return points;
+}
+
+function knownBalancesBefore(
+  balances: BalancePoint[],
+  firstContributionDate: string,
+  reconstructionDate: string,
+): BalancePoint[] {
+  const byDate = new Map<string, string>();
+  for (const point of balances) {
+    if (!point.date || !point.amount || point.date < firstContributionDate || point.date >= reconstructionDate) {
+      continue;
+    }
+    byDate.set(point.date, point.amount);
+  }
+  return [...byDate.entries()]
+    .map(([date, amount]) => ({ date, amount }))
+    .sort((left, right) => left.date.localeCompare(right.date));
+}
+
+function simulateAnchoredBalances(
+  cashFlows: Map<string, string>,
+  fromDate: string,
+  toDate: string,
+  target: string,
+  known: BalancePoint[],
+): Array<{ date: string; amount: string }> {
+  const targets = [...known, { date: toDate, amount: target }];
+  const points: Array<{ date: string; amount: string }> = [];
+  let cursorDate = "";
+  let cursorBalance = "0";
+  let firstSegment = true;
+  for (const next of targets) {
+    const segmentFrom = firstSegment ? fromDate : nextUtcDate(cursorDate);
+    firstSegment = false;
+    if (!segmentFrom || segmentFrom > next.date) {
+      cursorDate = next.date;
+      cursorBalance = next.amount;
+      continue;
+    }
+    const dailyFactor = fitCompoundDailyFactor(cashFlows, segmentFrom, next.date, next.amount, cursorBalance);
+    const simulated = dailyFactor
+      ? simulateCompoundedBalance(cashFlows, segmentFrom, next.date, dailyFactor, cursorBalance).points
+      : interpolateBalances(cursorBalance, segmentFrom, next.date, next.amount);
+    for (const point of simulated) {
+      if (point.date >= toDate) {
+        break;
+      }
+      points.push(point.date === next.date ? { date: point.date, amount: next.amount } : point);
+    }
+    cursorDate = next.date;
+    cursorBalance = next.amount;
+  }
+  return points;
+}
+
+function interpolateBalances(
+  startBalance: string,
+  fromDate: string,
+  toDate: string,
+  target: string,
+): Array<{ date: string; amount: string }> {
+  const dates = eachUtcDate(fromDate, toDate);
+  if (dates.length === 0) {
+    return [];
+  }
+  const delta = subtractMoney(target, startBalance);
+  return dates.map((date, index) => ({
+    date,
+    amount: addMoney(startBalance, divideMoney(multiplyMoney(delta, String(index + 1)), String(dates.length), 8)),
+  }));
+}
+
+function nextUtcDate(date: string): string {
+  if (!date) {
+    return "";
+  }
+  const cursor = new Date(`${date}T00:00:00Z`);
+  if (!Number.isFinite(cursor.getTime())) {
+    return "";
+  }
+  cursor.setUTCDate(cursor.getUTCDate() + 1);
+  return cursor.toISOString().slice(0, 10);
+}
+
+function dailyAccountCashFlows(contributionRows: LedgerRow[], feeRows: LedgerRow[]): Map<string, string> {
+  const totals = new Map<string, string>();
+  for (const row of [...contributionRows, ...feeRows]) {
+    if (!isAccountCashFlow(row)) {
+      continue;
+    }
+    totals.set(row.effectiveDate, addMoney(totals.get(row.effectiveDate) ?? "0", row.amount));
+  }
+  return totals;
+}
+
+function fitCompoundDailyFactor(
+  cashFlows: Map<string, string>,
+  fromDate: string,
+  toDate: string,
+  target: string,
+  startBalance = "0",
+): string {
+  let low = -0.9;
+  let high = 1;
+  let highBalance = simulateCompoundedBalance(
+    cashFlows,
+    fromDate,
+    toDate,
+    dailyFactorFromAnnual(high),
+    startBalance,
+  ).end;
+  while (compareMoney(highBalance, target) < 0 && high < 8) {
+    high *= 2;
+    highBalance = simulateCompoundedBalance(
+      cashFlows,
+      fromDate,
+      toDate,
+      dailyFactorFromAnnual(high),
+      startBalance,
+    ).end;
+  }
+  let lowBalance = simulateCompoundedBalance(
+    cashFlows,
+    fromDate,
+    toDate,
+    dailyFactorFromAnnual(low),
+    startBalance,
+  ).end;
+  while (compareMoney(lowBalance, target) > 0 && low > -0.99) {
+    low = (low - 1) / 2;
+    lowBalance = simulateCompoundedBalance(
+      cashFlows,
+      fromDate,
+      toDate,
+      dailyFactorFromAnnual(low),
+      startBalance,
+    ).end;
+  }
+  if (compareMoney(lowBalance, target) > 0 || compareMoney(highBalance, target) < 0) {
+    return "";
+  }
+  for (let step = 0; step < 60; step += 1) {
+    const mid = (low + high) / 2;
+    const balance = simulateCompoundedBalance(
+      cashFlows,
+      fromDate,
+      toDate,
+      dailyFactorFromAnnual(mid),
+      startBalance,
+    ).end;
+    if (compareMoney(balance, target) < 0) {
+      low = mid;
+    } else {
+      high = mid;
+    }
+  }
+  return dailyFactorFromAnnual((low + high) / 2);
+}
+
+function dailyFactorFromAnnual(annualRate: number): string {
+  return normalizeMoney(((1 + annualRate) ** (1 / 365.25)).toFixed(12));
+}
+
+function simulateCompoundedBalance(
+  cashFlows: Map<string, string>,
+  fromDate: string,
+  toDate: string,
+  dailyFactor: string,
+  startBalance = "0",
+): { end: string; points: Array<{ date: string; amount: string }> } {
+  const points: Array<{ date: string; amount: string }> = [];
+  let balance = startBalance;
+  for (const date of eachUtcDate(fromDate, toDate)) {
+    if (balance !== "0") {
+      balance = divideMoney(multiplyMoney(balance, dailyFactor), "1", 8);
+    }
+    balance = addMoney(balance, cashFlows.get(date) ?? "0");
+    points.push({ date, amount: balance });
+  }
+  return { end: points.at(-1)?.amount ?? startBalance, points };
+}
+
+function contributionChartPoints(
+  dailyContributions: Map<string, string>,
+  firstContributionDate: string,
+  displayedReconstruction: ReconstructedContributionEarnings[],
+  reconstructionDates: string[],
+  range: HistoryQuery,
+): ChartPoint[] {
+  if (!firstContributionDate) {
+    return [];
+  }
+  const reconstructionByDate = new Map(displayedReconstruction.map((point) => [point.date, point.contributionAmount]));
+  const firstReconstruction = reconstructionDates[0] ?? "";
+  const lastReconstruction = reconstructionDates[reconstructionDates.length - 1] ?? "";
+  let lastContribution = "";
+  for (const date of dailyContributions.keys()) {
+    if (!lastContribution || date > lastContribution) {
+      lastContribution = date;
+    }
+  }
+  let through = lastReconstruction || lastContribution;
+  if (lastContribution > through) {
+    through = lastContribution;
+  }
+  if (through > range.toDate) {
+    through = range.toDate;
+  }
+  const start = firstContributionDate > range.fromDate ? firstContributionDate : range.fromDate;
+  if (!through || start > through) {
+    return [];
+  }
+  let cumulative = "0";
+  for (const [date, amount] of dailyContributions) {
+    if (date < start) {
+      cumulative = addMoney(cumulative, amount);
+    }
+  }
+  const points: ChartPoint[] = [];
+  for (const date of eachUtcDate(start, through)) {
+    cumulative = addMoney(cumulative, dailyContributions.get(date) ?? "0");
+    const reconstructedAmount = reconstructionByDate.get(date);
+    if (firstReconstruction && date >= firstReconstruction && reconstructedAmount === undefined) {
+      continue;
+    }
+    const amount = reconstructedAmount ?? cents(cumulative);
+    points.push({
+      date,
+      amount,
+      hover: `Contributions: ${amount} AUD`,
+    });
+  }
+  return points;
 }
 
 export function cpiAdjustedEarnings(earnings: ChartPoint[], cpiHistory: CpiPoint[]): ChartPoint[] {
-  const current = latestCpi(cpiHistory);
-  if (!current) {
+  return cpiAdjustedMoneySeries(earnings, cpiHistory, "Earnings");
+}
+
+export function cpiAdjustedPortfolioValue(values: ChartPoint[], cpiHistory: CpiPoint[]): ChartPoint[] {
+  return cpiAdjustedMoneySeries(values, cpiHistory, "Portfolio value");
+}
+
+function cpiAdjustedMoneySeries(values: ChartPoint[], cpiHistory: CpiPoint[], valueName: string): ChartPoint[] {
+  const base = firstCpiOnSeries(values, cpiHistory);
+  if (!base) {
     return [];
   }
-  return adjustEarnings(earnings, (date) => {
-    const historic = cpiOnOrBefore(cpiHistory, date);
-    if (!historic) {
-      return null;
-    }
-    return {
-      currentIndex: current.indexValue,
-      historicIndex: historic.indexValue,
-      historicLabel: `CPI ${historic.indexValue} on ${historic.date}`,
-      currentLabel: `Current CPI ${current.indexValue} on ${current.date}`,
-      kind: "CPI-adjusted",
-    };
+  return restateMoneySeries(values, base, (date) => cpiOnOrBefore(cpiHistory, date), {
+    valueName,
+    kind: "CPI-adjusted",
+    indexName: "CPI",
   });
+}
+
+function firstCpiOnSeries(points: ChartPoint[], cpiHistory: CpiPoint[]): CpiPoint | null {
+  for (const point of points) {
+    const cpi = cpiOnOrBefore(cpiHistory, point.date);
+    if (cpi) {
+      return cpi;
+    }
+  }
+  return null;
 }
 
 export function rbaAdjustedEarnings(earnings: ChartPoint[], cashIndexHistory: CashIndexPoint[]): ChartPoint[] {
-  const current = latestCashIndex(cashIndexHistory);
-  if (!current) {
+  const base = firstCashIndexOnSeries(earnings, cashIndexHistory);
+  if (!base) {
     return [];
   }
-  return adjustEarnings(earnings, (date) => {
-    const historic = cashIndexOnOrBefore(cashIndexHistory, date);
-    if (!historic) {
-      return null;
-    }
-    return {
-      currentIndex: current.indexValue,
-      historicIndex: historic.indexValue,
-      historicLabel: `Cash rate index ${historic.indexValue} on ${historic.date}`,
-      currentLabel: `Current cash rate index ${current.indexValue} on ${current.date}`,
-      kind: "RBA-adjusted",
-    };
+  return restateMoneySeries(earnings, base, (date) => cashIndexOnOrBefore(cashIndexHistory, date), {
+    valueName: "Earnings",
+    kind: "RBA-adjusted",
+    indexName: "Cash rate index",
   });
 }
 
-interface EarningsAdjustment {
-  currentIndex: string;
-  historicIndex: string;
-  historicLabel: string;
-  currentLabel: string;
-  kind: string;
+function firstCashIndexOnSeries(points: ChartPoint[], cashIndexHistory: CashIndexPoint[]): CashIndexPoint | null {
+  for (const point of points) {
+    const index = cashIndexOnOrBefore(cashIndexHistory, point.date);
+    if (index) {
+      return index;
+    }
+  }
+  return null;
 }
 
-function adjustEarnings(
-  earnings: ChartPoint[],
-  adjustmentOn: (date: string) => EarningsAdjustment | null,
+function restateMoneySeries(
+  values: ChartPoint[],
+  base: { date: string; indexValue: string },
+  indexOn: (date: string) => { date: string; indexValue: string } | null,
+  labels: { valueName: string; kind: string; indexName: string },
 ): ChartPoint[] {
   const adjusted: ChartPoint[] = [];
-  for (const point of earnings) {
-    const adjustment = adjustmentOn(point.date);
-    if (!adjustment) {
+  for (const point of values) {
+    const historic = indexOn(point.date);
+    if (!historic) {
       continue;
     }
     try {
-      const amount = restateAmount(point.amount, adjustment.currentIndex, adjustment.historicIndex);
+      const amount = restateAmount(point.amount, base.indexValue, historic.indexValue);
       adjusted.push({
         date: point.date,
         amount,
         hover: [
-          `Earnings ${adjustment.kind}: ${amount} AUD`,
-          `Earnings: ${point.amount} AUD`,
-          adjustment.historicLabel,
-          adjustment.currentLabel,
+          `${labels.valueName} ${labels.kind}: ${amount} AUD`,
+          `${labels.valueName}: ${point.amount} AUD`,
+          `${labels.indexName} ${historic.indexValue} on ${historic.date}`,
+          `Base ${labels.indexName} ${base.indexValue} on ${base.date}`,
         ].join("\n"),
       });
     } catch {
@@ -499,6 +827,19 @@ function adjustEarnings(
 
 function restateAmount(amount: string, currentIndex: string, historicIndex: string): string {
   return cents(divideMoney(multiplyMoney(amount, currentIndex), historicIndex));
+}
+
+function firstContributionHistoryDate(contributionRows: LedgerRow[]): string {
+  let first = "";
+  for (const row of contributionRows) {
+    if (row.kind !== "contribution" && row.kind !== "tax") {
+      continue;
+    }
+    if (!first || row.effectiveDate < first) {
+      first = row.effectiveDate;
+    }
+  }
+  return first;
 }
 
 function dailyContributionTotals(contributionRows: LedgerRow[]): Map<string, string> {
@@ -732,13 +1073,12 @@ export function cpiAdjustedUnitPrices(
   unitPrices: NamedChartSeries[],
   cpiHistory: CpiPoint[],
 ): { adjusted: NamedChartSeries[]; benchmarks: NamedChartSeries[] } {
-  const current = latestCpi(cpiHistory);
-  if (!current) {
-    return { adjusted: [], benchmarks: [] };
-  }
   const adjusted: NamedChartSeries[] = [];
-  const benchmarks: NamedChartSeries[] = [];
   for (const series of unitPrices) {
+    const base = firstCpiOnSeries(series.points, cpiHistory);
+    if (!base) {
+      continue;
+    }
     const points: ChartPoint[] = [];
     for (const point of series.points) {
       const historic = cpiOnOrBefore(cpiHistory, point.date);
@@ -746,7 +1086,7 @@ export function cpiAdjustedUnitPrices(
         continue;
       }
       try {
-        const amount = divideMoney(multiplyMoney(point.amount, current.indexValue), historic.indexValue);
+        const amount = divideMoney(multiplyMoney(point.amount, base.indexValue), historic.indexValue);
         points.push({
           date: point.date,
           amount,
@@ -754,7 +1094,7 @@ export function cpiAdjustedUnitPrices(
             `${series.name} CPI-adjusted: ${amount} AUD`,
             `Unit price: ${point.amount} AUD`,
             `CPI ${historic.indexValue} on ${historic.date}`,
-            `Current CPI ${current.indexValue} on ${current.date}`,
+            `Base CPI ${base.indexValue} on ${base.date}`,
           ].join("\n"),
         });
       } catch {
@@ -764,31 +1104,21 @@ export function cpiAdjustedUnitPrices(
     if (points.length === 0) {
       continue;
     }
-    adjusted.push({ name: series.name, points });
-    const start = points[0];
-    benchmarks.push({
-      name: `${series.name} CPI benchmark`,
-      points: points.map((point) => ({
-        date: point.date,
-        amount: start.amount,
-        hover: `${series.name} CPI benchmark: ${start.amount} AUD`,
-      })),
-    });
+    adjusted.push({ name: `${series.name} CPI-adjusted`, points });
   }
-  return { adjusted, benchmarks };
+  return { adjusted, benchmarks: [] };
 }
 
 export function rbaAdjustedUnitPrices(
   unitPrices: NamedChartSeries[],
   cashIndexHistory: CashIndexPoint[],
 ): { adjusted: NamedChartSeries[]; benchmarks: NamedChartSeries[] } {
-  const current = latestCashIndex(cashIndexHistory);
-  if (!current) {
-    return { adjusted: [], benchmarks: [] };
-  }
   const adjusted: NamedChartSeries[] = [];
-  const benchmarks: NamedChartSeries[] = [];
   for (const series of unitPrices) {
+    const base = firstCashIndexOnSeries(series.points, cashIndexHistory);
+    if (!base) {
+      continue;
+    }
     const points: ChartPoint[] = [];
     for (const point of series.points) {
       const historic = cashIndexOnOrBefore(cashIndexHistory, point.date);
@@ -796,7 +1126,7 @@ export function rbaAdjustedUnitPrices(
         continue;
       }
       try {
-        const amount = divideMoney(multiplyMoney(point.amount, current.indexValue), historic.indexValue);
+        const amount = divideMoney(multiplyMoney(point.amount, base.indexValue), historic.indexValue);
         points.push({
           date: point.date,
           amount,
@@ -804,7 +1134,7 @@ export function rbaAdjustedUnitPrices(
             `${series.name} RBA-adjusted: ${amount} AUD`,
             `Unit price: ${point.amount} AUD`,
             `Cash rate index ${historic.indexValue} on ${historic.date}`,
-            `Current cash rate index ${current.indexValue} on ${current.date}`,
+            `Base cash rate index ${base.indexValue} on ${base.date}`,
           ].join("\n"),
         });
       } catch {
@@ -814,18 +1144,9 @@ export function rbaAdjustedUnitPrices(
     if (points.length === 0) {
       continue;
     }
-    adjusted.push({ name: series.name, points });
-    const start = points[0];
-    benchmarks.push({
-      name: `${series.name} RBA benchmark`,
-      points: points.map((point) => ({
-        date: point.date,
-        amount: start.amount,
-        hover: `${series.name} RBA benchmark: ${start.amount} AUD`,
-      })),
-    });
+    adjusted.push({ name: `${series.name} RBA-adjusted`, points });
   }
-  return { adjusted, benchmarks };
+  return { adjusted, benchmarks: [] };
 }
 
 export function latestCashIndex(history: CashIndexPoint[]): CashIndexPoint | null {
@@ -920,6 +1241,23 @@ function daysBetween(fromDate: string, toDate: string): number {
     return 0;
   }
   return Math.round((to - from) / 86400000);
+}
+
+function eachUtcDate(fromDate: string, toDate: string): string[] {
+  if (!fromDate || !toDate || fromDate > toDate) {
+    return [];
+  }
+  const dates: string[] = [];
+  const cursor = new Date(`${fromDate}T00:00:00Z`);
+  const end = Date.parse(`${toDate}T00:00:00Z`);
+  if (!Number.isFinite(cursor.getTime()) || !Number.isFinite(end)) {
+    return [];
+  }
+  while (cursor.getTime() <= end) {
+    dates.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return dates;
 }
 
 function plotAmount(amount: string): number {

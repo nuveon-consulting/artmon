@@ -4,11 +4,13 @@ import {
   contributionEarningsSeries,
   cpiAdjustedEarnings,
   cpiAdjustedEarningsReturnRate,
+  cpiAdjustedPortfolioValue,
   earningsTrend,
   historyCharts,
   rbaAdjustedEarnings,
   rbaAdjustedEarningsReturnRate,
   snapshotView,
+  unitPriceTrend,
 } from "./series.js";
 import type { HistoryQuery, HistoryView, LoginStep } from "./types.js";
 
@@ -40,22 +42,57 @@ export function queryHistory(
   const charts = historyCharts(snapshotSeries, fees, contributions, unitPrices, cpiHistory, cashIndexHistory);
   const snapshotDate = snapshot?.unitPriceDate || snapshot?.balanceDate || range.toDate;
   const historyTo = snapshotDate > range.toDate ? snapshotDate : range.toDate;
+  const contributionHistory = db.ledgerRows("contributions", "2000-01-01", historyTo);
+  const feeHistory = db.ledgerRows("fees", "2000-01-01", historyTo);
+  const unitPriceHistory = db.unitPricesInRange("2000-01-01", historyTo);
+  const balanceHistory = db.balanceHistoryInRange("2000-01-01", historyTo);
   charts.contributionEarnings = contributionEarningsSeries(
-    db.ledgerRows("contributions", "2000-01-01", historyTo),
-    db.ledgerRows("fees", "2000-01-01", historyTo),
-    db.unitPricesInRange("2000-01-01", historyTo),
+    contributionHistory,
+    feeHistory,
+    unitPriceHistory,
     snapshot,
     range,
+    { balances: balanceHistory },
   );
-  charts.cpiAdjustedEarnings = cpiAdjustedEarnings(charts.contributionEarnings.earnings, cpiHistory);
+  const reconstructedContributionEarnings = contributionEarningsSeries(
+    contributionHistory,
+    feeHistory,
+    unitPriceHistory,
+    snapshot,
+    range,
+    { extrapolate: false },
+  );
+  const fullContributionEarnings = contributionEarningsSeries(
+    contributionHistory,
+    feeHistory,
+    unitPriceHistory,
+    snapshot,
+    {
+      fromDate: "2000-01-01",
+      toDate: historyTo,
+    },
+    { extrapolate: false },
+  );
+  charts.reconstructedEarnings = reconstructedContributionEarnings.earnings;
+  charts.cpiAdjustedEarnings = cpiAdjustedEarnings(reconstructedContributionEarnings.earnings, cpiHistory);
+  charts.cpiPortfolioValue = fullContributionEarnings.total
+    .filter((point) => point.date >= range.fromDate && point.date <= range.toDate)
+    .map((point) => ({
+      date: point.date,
+      amount: point.amount,
+      hover: `Portfolio value: ${point.amount} AUD`,
+    }));
+  charts.cpiAdjustedPortfolioValue = cpiAdjustedPortfolioValue(charts.cpiPortfolioValue, cpiHistory);
+  const portfolioTrend = unitPriceTrend({ name: "Portfolio value", points: charts.cpiAdjustedPortfolioValue });
+  charts.cpiAdjustedPortfolioTrends = portfolioTrend ? [portfolioTrend] : [];
   const cpiEarningsTrend = earningsTrend({ name: "Earnings", points: charts.cpiAdjustedEarnings });
   charts.cpiAdjustedEarningsTrends = cpiEarningsTrend
-    ? [{ ...cpiEarningsTrend, annualRatePercent: cpiAdjustedEarningsReturnRate(charts.contributionEarnings, cpiHistory) }]
+    ? [{ ...cpiEarningsTrend, annualRatePercent: cpiAdjustedEarningsReturnRate(reconstructedContributionEarnings, cpiHistory) }]
     : [];
-  charts.rbaAdjustedEarnings = rbaAdjustedEarnings(charts.contributionEarnings.earnings, cashIndexHistory);
+  charts.rbaAdjustedEarnings = rbaAdjustedEarnings(reconstructedContributionEarnings.earnings, cashIndexHistory);
   const rbaEarningsTrend = earningsTrend({ name: "Earnings", points: charts.rbaAdjustedEarnings });
   charts.rbaAdjustedEarningsTrends = rbaEarningsTrend
-    ? [{ ...rbaEarningsTrend, annualRatePercent: rbaAdjustedEarningsReturnRate(charts.contributionEarnings, cashIndexHistory) }]
+    ? [{ ...rbaEarningsTrend, annualRatePercent: rbaAdjustedEarningsReturnRate(reconstructedContributionEarnings, cashIndexHistory) }]
     : [];
   return {
     snapshot: snapshot ? snapshotView(snapshot) : null,

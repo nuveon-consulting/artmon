@@ -209,8 +209,12 @@ export interface HistoryCharts {
   contributions: ChartPoint[];
   tax: ChartPoint[];
   contributionEarnings: ContributionEarningsChart;
+  reconstructedEarnings: ChartPoint[];
   cpiAdjustedEarnings: ChartPoint[];
   cpiAdjustedEarningsTrends: UnitPriceTrend[];
+  cpiPortfolioValue: ChartPoint[];
+  cpiAdjustedPortfolioValue: ChartPoint[];
+  cpiAdjustedPortfolioTrends: UnitPriceTrend[];
   rbaAdjustedEarnings: ChartPoint[];
   rbaAdjustedEarningsTrends: UnitPriceTrend[];
 }
