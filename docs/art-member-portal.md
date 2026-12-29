@@ -97,19 +97,18 @@ GET JSON calls used cookies and `Accept: application/json`.
 - The portal shows a session-expiry modal: “Your session is about to expire”.
 - Unauthenticated error pages configured that modal with a 20 minute timeout and `logoutUrl: /logout`.
 - Continue-session calls `GET /api/keepsessionalive`.
-- There is no refresh token. When the cookie session expires, artmon-svc must log in again.
+- There is no refresh token. When the cookie session expires, artmon-desktop must ask the owner to log in again.
 - MFA is still required. It is not bypassed.
-- If ART delivers the one-time code by email, artmon-svc can complete MFA unattended by reading the owner’s configured target mailbox.
-- The mailbox reader accepts a message only when sender, subject, body, and sent time all match, and the sent time falls in a short window after the login challenge.
-- SMS delivery cannot be completed unattended.
+- ART delivers the one-time code by SMS or email. The owner enters that code in the desktop app.
 - Imperva bot checks may also block non-browser clients.
 
-Implications for artmon-svc:
+Implications for artmon-desktop:
 
-- Cache only a short-lived session cookie jar if needed, encrypted, never in snapshots or logs.
-- Prefer email delivery of the ART one-time code so cron runs can finish MFA.
-- Extract the code from the matching email, submit it, and discard it. Do not store codes or message bodies.
-- On auth failure, SMS-only MFA, or a missing email code, write a failed run log and wait for the owner to re-authenticate.
+- Guide the owner through member number or email, password, and the one-time code.
+- Keep the session cookie jar in the Electron main process for the current app run, never in snapshots, SQLite, or logs.
+- Submit the code, then discard it. Do not store passwords or codes.
+- SMS and email delivery are both usable because the owner is present.
+- On auth failure, a missing code, session expiry, or Imperva block, record a failed collection and return to login.
 - Do not attempt to bypass MFA, Imperva, or other ART controls.
 
 ## Read APIs used by artmon
@@ -283,7 +282,7 @@ The fees detail table columns were Date, Description, Amount. Observed fee descr
 
 Date-range presets on the summary page: Current financial year, Last financial year, Last 6 months, Since 01 July 2025, Custom. The page states that only the current and last financial years are available online; older history is in statements.
 
-A later artmon-svc client will need either to parse this HTML or find a JSON equivalent. No JSON line-item endpoint was confirmed in this iteration.
+artmon-desktop will need either to parse this HTML or find a JSON equivalent. No JSON line-item endpoint was confirmed in this iteration.
 
 ### Other authenticated endpoints seen
 
@@ -319,16 +318,15 @@ On 29 December 2026:
 - Investment `unitPriceDate`: `2026-12-23`
 - Transaction summary closing balance date: `2026-12-23`
 
-23 December 2026 was the last business day before the Christmas break. artmon snapshots should store `balanceDate` and `unitPriceDate`. A later poll can repeat the same balance until ART publishes the next unit price.
+23 December 2026 was the last business day before the Christmas break. artmon snapshots should store `balanceDate` and `unitPriceDate`. A later collection can repeat the same balance until ART publishes the next unit price.
 
 ## Gaps and open questions
 
-- Password-step request URL and body were not captured in network logs.
+- Password-step request URL and body were not captured in network logs. Rediscover that step through the desktop login flow, with the owner present.
 - Whether `/Account/SendCode` can also use SMS (`VerificationMode` other than `Email`) was not confirmed.
 - No JSON line-item transaction API was confirmed; line items were HTML on `secure.australianretirementtrust.com.au`.
 - Cookie flags (`HttpOnly`, `Secure`, `SameSite`) were not fully enumerated. `iPlanetDirectoryPro` was visible to `document.cookie` after login.
-- Imperva behaviour for a non-browser Worker client is unknown and must be treated as a blocker until tested carefully with the owner present.
-- Email OTP retrieval depends on ART continuing to send a filterable message to the configured target mailbox. SMS delivery remains unattended-incompatible.
+- Imperva behaviour for the Electron desktop client is unknown and must be treated as a blocker until tested carefully with the owner present.
 - `GET /api/feature/mfa/config` returned 404 when fetched directly; the session-expiry markup referenced that path as `continueUrl`.
 
 ## Safety
