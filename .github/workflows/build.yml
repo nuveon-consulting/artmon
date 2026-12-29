@@ -10,8 +10,29 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    name: Determine version
+    runs-on: ubuntu-latest
+    outputs:
+      semVer: ${{ steps.gitversion.outputs.semVer }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install GitVersion
+        uses: gittools/actions/gitversion/setup@v5.0.0
+        with:
+          versionSpec: "7.0.x"
+
+      - name: Determine version
+        id: gitversion
+        uses: gittools/actions/gitversion/execute@v5.0.0
+
   build:
     name: ${{ matrix.name }}
+    needs: version
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -48,15 +69,6 @@ jobs:
           cache: npm
           cache-dependency-path: artmon-desktop/package-lock.json
 
-      - name: Install GitVersion
-        uses: gittools/actions/gitversion/setup@v5.0.0
-        with:
-          versionSpec: "7.0.x"
-
-      - name: Determine version
-        id: gitversion
-        uses: gittools/actions/gitversion/execute@v5.0.0
-
       - name: Install dependencies
         run: npm ci
 
@@ -64,7 +76,7 @@ jobs:
         run: npm test
 
       - name: Apply version
-        run: npm version "${{ steps.gitversion.outputs.semVer }}" --no-git-tag-version --allow-same-version
+        run: npm version "${{ needs.version.outputs.semVer }}" --no-git-tag-version --allow-same-version
 
       - name: Compile the app
         run: npm run build
@@ -77,6 +89,36 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}-${{ steps.gitversion.outputs.semVer }}
+          name: ${{ matrix.artifact_name }}-${{ needs.version.outputs.semVer }}
           path: ${{ matrix.artifact_path }}
           if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [version, build]
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ needs.version.outputs.semVer }}
+          name: artmon ${{ needs.version.outputs.semVer }}
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          body: |
+            Unsigned CI build of artmon ${{ needs.version.outputs.semVer }}.
+
+            - macOS Apple Silicon: `.dmg` and `.zip`
+            - Windows x64: installer `.exe` and `.zip`
+
+            macOS Gatekeeper and Windows SmartScreen may warn because these builds are unsigned.

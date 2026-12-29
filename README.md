@@ -228,7 +228,7 @@ GitHub Actions builds installable Electron artifacts for macOS on Apple Silicon 
 - macOS: `.dmg` and `.zip` for `arm64`, built on an Apple Silicon runner
 - Windows: NSIS installer `.exe` and `.zip` for `x64`
 
-The workflow runs on pushes to `master` and `main`, on pull requests, and when started manually. GitVersion calculates the build version from git history, starting at `0.1.0`, and stamps that version into the packaged app and artifact names. Download the artifacts from the workflow run. These CI builds are unsigned.
+The workflow runs on pushes to `master` and `main`, on pull requests, and when started manually. GitVersion calculates the build version from git history, starting at `0.1.0`, and stamps that version into the packaged app and artifact names. Successful `master` and `main` builds are published to [GitHub Releases](https://github.com/nuveon-consulting/artmon/releases/latest). Pull-request builds stay on the workflow run as Actions artifacts. These CI builds are unsigned.
 
 Local packaging uses the same electron-builder configuration:
 
