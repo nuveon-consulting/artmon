@@ -13,6 +13,8 @@ The project has two programs:
 
 This is a personal monitoring system for the account owner’s own ART membership. It is not affiliated with Australian Retirement Trust.
 
+Discovered Member Online authentication and read APIs are documented in [`docs/art-member-portal.md`](docs/art-member-portal.md).
+
 ## What it tracks
 
 ART Super Savings balances are unitised. The account value is units held in each investment option multiplied by that option’s unit price. Unit prices are generally declared each business day, after investment fees, costs, and investment tax. Contributions, administration fees, insurance premiums, and tax are posted as account transactions.
@@ -360,7 +362,7 @@ artmon-desktop is packaged and installed locally as an Electron app, with the Ru
 
 ## Status
 
-Documentation is in place. artmon-svc, artmon-desktop, the shared model crate, classifiers, R2 readers/writers, and the desktop SQLite store are not implemented yet.
+Product docs and the Member Online discovery record are in place. artmon-svc, artmon-desktop, the shared model crate, classifiers, R2 readers/writers, and the desktop SQLite store are not implemented yet.
 
 ## Disclaimer
 

@@ -13,7 +13,7 @@ Two programs:
 | `artmon-svc` | Rust Cloudflare Worker. Authenticates to the member-portal backends that drive Member Online, classifies movements, and writes R2. |
 | `artmon-desktop` | Electron desktop application. On startup, the Rust/Wasm core syncs newer R2 files into an integrated local SQLite database and builds view models from SQLite. TypeScript is a thin Electron/host/UI binding. |
 
-Read `README.md` before changing behaviour. The README is the product description; this file is the implementation contract.
+Read `README.md` before changing behaviour. The README is the product description; this file is the implementation contract. Discovered Member Online APIs and authentication are recorded in [`docs/art-member-portal.md`](docs/art-member-portal.md).
 
 This repository may still be documentation-only. When scaffolding, follow the layout in `README.md`.
 
@@ -135,15 +135,17 @@ Watermark advances only after snapshot and ledger writes succeed. The watermark 
 
 ### artmon-svc
 
-The Worker generates a session token by authenticating as the account owner against ART member-portal backends, then calls the JSON APIs those backends expose.
+Follow [`docs/art-member-portal.md`](docs/art-member-portal.md). Member Online uses a cookie session, not a refresh token. Login is interactive: member number or email, password, then a 6-digit SMS or email code. Portal JSON calls use cookies and, for POSTs, `__RequestVerificationToken`.
 
 - Load credentials from Worker secrets.
-- Cache a session only if needed, encrypted, and never in snapshot objects.
-- On auth failure, write a failed run log and stop. Do not write a snapshot that looks successful.
-- If MFA or another interactive step is required, record that re-authentication is needed. Do not implement MFA bypass, token theft, or credential stuffing.
+- Cache a session cookie jar only if needed, encrypted, and never in snapshot objects.
+- Reuse `GET /api/keepsessionalive` only while the session is still valid.
+- On auth failure, MFA challenge, or Imperva block, write a failed run log and stop. Do not write a snapshot that looks successful.
+- Do not implement MFA bypass, token theft, or credential stuffing.
 - Do not hard-code secrets. Do not put real portal responses in tests; use fixtures with invented figures.
+- Prefer the documented read APIs for snapshots, holdings, contribution summaries, and transaction summaries. Transaction line items were HTML on `secure.australianretirementtrust.com.au`.
 
-Discovering portal endpoints is implementation work against the owner’s own session. Keep discovered URLs and payload shapes inside `artmon-svc`’s ART module. Do not paste live tokens or member data into commits, issues, or docs.
+Keep discovered URLs and payload shapes inside `artmon-svc`’s ART module. Do not paste live tokens or member data into commits, issues, or docs.
 
 ### artmon-desktop
 
