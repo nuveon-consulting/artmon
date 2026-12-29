@@ -44,7 +44,7 @@ Do not guess a classification. If a transaction does not match a known type code
 
 ## Sources
 
-Dated contribution rows come from ART transaction line items. Member Online serves those line items as HTML on `secure.australianretirementtrust.com.au`, one type code at a time. Collection requests history from 1 January 2000 through the latest unit-price date. Member Online may still return only the current and previous financial years.
+Dated contribution rows come from ART transaction line items and, for older years, from annual and member statement PDFs. Member Online serves transaction line items as HTML on `secure.australianretirementtrust.com.au`, one type code at a time. Those line items cover only the current and previous financial years. The first collection, and any later collection before statement history is stored, requests that HTML for the current and last financial years and also reads statements from `/MemberOnline/MemberPortal/Member/Statements`. Statement rows dated inside the transaction-HTML window are skipped so the same contribution is not stored twice. Statement fee and insurance rows whose amounts are account-sized are discarded, and any such rows already stored are cancelled with compensating ledger records. After local ledger history and statement backfill exist, collection requests only recent transaction rows.
 
 The concessional contributions page also exposes `GET /api/proxy/memberconscontributions?financialYear=YYYY-YYYY`. That payload is a financial-year summary (`totalAmount`, `contributionCap`, and description totals such as employer and salary sacrifice). It is useful as a check against the portal, and it is not a substitute for dated ledger rows.
 
@@ -100,7 +100,7 @@ After collection, the Contributions data page and the fees, contributions, and t
 
 - The Contributions table lists contribution and tax rows together, with date, subtype, description, and amount.
 - The fees, contributions, and tax chart draws contribution totals and tax totals as separate bars. Each series uses its own scale. Those cash movements are not part of the unit-price charts.
-- The earnings from contributions report is a stacked line chart. Each contribution and contributions-tax row is converted to units at the unit price on that date. The lower line is the cumulative net contribution. The upper line adds the later investment earnings on those units. The selected date range clips the displayed points, and earlier contributions still count toward the running units. Fees stay out of this chart.
+- The earnings from contributions report is a stacked chart. All stored contribution, contributions-tax, and investment-earnings amounts are aggregated, then walked backwards from the current account value by subtracting later contributions and earnings. The stack is earnings at the top, then contributions, then a muted area for prior value from before the stored history. Daily investment earnings are the change in reconstructed account value after removing contributions, contributions tax, and fees. Daily account value is reconstructed backwards from the latest snapshot, holdings, unit prices, and stored cash flows. The latest point is pinned to the snapshot balance. The selected date range clips the displayed points, and earlier contributions and earnings still count toward the aggregates. Fees reduce the reconstructed account value.
 - Performance charts stay independent of contributions. Unit-price series do not add contribution amounts back into investment return.
 
 ## Privacy

@@ -67,6 +67,7 @@ When code exists, keep these boundaries.
 | `electron/query.ts` | Range queries and separate view models |
 | `electron/money.ts` | Decimal-string AUD amounts |
 | `electron/preferences.ts` | Stored light/dark theme preference |
+| `electron/log.ts` | Application log in the user-data directory |
 | `electron/icon.ts` | App icon path and macOS Dock icon |
 | `electron/update.ts` | GitHub Release check, download, digest verification, and install. Packaged builds read the release URL stamped from the repository Actions variables `RELEASE_SERVER_URL` and `RELEASE_REPOSITORY`. |
 | `src/views/` | Data pages, report charts, and login status |
@@ -116,6 +117,7 @@ The desktop database is local, integrated in the app, and the system of record. 
 - Schema migrations live in `electron/db.ts`.
 - Resetting the local database deletes local history. ART Member Online is not a substitute archive.
 - The light/dark theme defaults to the system setting. An explicit Light or Dark choice is stored in the user-data directory, outside SQLite, and restored on the next launch.
+- Application logs live in the user-data directory as `artmon.log`. Log collection metadata, request paths, durations, counts, and error classes. Do not log secrets, balances, TFNs, or raw authenticated response bodies.
 - Use UTC timestamps in `captured_at` and `posted_at`. If a correction is required, write a compensating record; do not rewrite history in place.
 
 ## Collection

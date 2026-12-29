@@ -4,8 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { FetchInit, PortalPage } from "../electron/art/page.js";
+import { transactionHtmlStart } from "../electron/art/urls.js";
 import { collectAndStore } from "../electron/collect.js";
 import { ArtmonDb } from "../electron/db.js";
+import { LOG_FILE_NAME, configureLog, resetLogForTests } from "../electron/log.js";
 import dashboard from "./fixtures/dashboard.json";
 import investment from "./fixtures/investment.json";
 
@@ -18,10 +20,27 @@ const EMPTY_HTML = `<table>
 </table>`;
 
 class FakePage implements PortalPage {
+  readonly fromDates: string[] = [];
+  statementFetches = 0;
+  statementDownloads = 0;
+
   constructor(
     private readonly htmlMode: HtmlMode,
     private readonly investmentHtml = false,
+    private readonly statements = false,
+    private readonly statementDownloadFails = false,
   ) {}
+
+  async fetchBytes(url: string): Promise<{ ok: boolean; bytes: Uint8Array }> {
+    if (!url.includes("/MemberOnline/MemberPortal/Document/Download")) {
+      throw new Error(`Unexpected fixture URL ${new URL(url).pathname}`);
+    }
+    this.statementDownloads += 1;
+    if (this.statementDownloadFails) {
+      return { ok: false, bytes: new Uint8Array() };
+    }
+    return { ok: true, bytes: new TextEncoder().encode("fixture-pdf") };
+  }
 
   async fetch(url: string, init: FetchInit): Promise<{ ok: boolean; text: string }> {
     if (url.includes("/api/keepsessionalive")) {
@@ -70,17 +89,31 @@ class FakePage implements PortalPage {
       assert.equal(init.method, "POST");
       return { ok: true, text: JSON.stringify([{ Key: "status", Value: "success" }]) };
     }
+    if (url.includes("/MemberOnline/MemberPortal/Member/Statements")) {
+      this.statementFetches += 1;
+      if (this.statements) {
+        return {
+          ok: true,
+          text: fs.readFileSync(path.join(__dirname, "fixtures", "statements.html"), "utf8"),
+        };
+      }
+      return {
+        ok: true,
+        text: "<table><tr><th>Date issued</th><th>Description</th><th>Type</th></tr></table>",
+      };
+    }
     if (url.includes("TransactionDetails")) {
       if (this.htmlMode === "fail") {
         throw new Error("ART HTML POST failed for /MemberOnline/MemberPortal/Account/TransactionDetails");
       }
       const params = new URLSearchParams(init.body ?? "");
       const fromDate = params.get("fromDate") ?? "";
-      if (this.htmlMode === "all-rejected" || (this.htmlMode === "long-range-rejected" && fromDate === "01/01/2000")) {
+      this.fromDates.push(fromDate);
+      if (
+        this.htmlMode === "all-rejected" ||
+        (this.htmlMode === "long-range-rejected" && fromDate === auFormDate(transactionHtmlStart()))
+      ) {
         return { ok: true, text: REJECTED_HTML };
-      }
-      if (this.htmlMode === "ok") {
-        assert.equal(fromDate, "01/01/2000");
       }
       const typeCode = params.get("typeCode") ?? "";
       if (typeCode === "SFEE") {
@@ -128,6 +161,39 @@ test("collects a snapshot and classified ledger rows from fixture payloads", asy
   fs.unlinkSync(file);
 });
 
+test("logs collection metadata without account balances", async () => {
+  const { db, file } = tempDb();
+  const logDir = fs.mkdtempSync(path.join(os.tmpdir(), "artmon-collect-log-"));
+  configureLog(logDir);
+  const run = await collectAndStore(new FakePage("ok"), db, {
+    fetchUnitPrices: async () => [],
+  });
+  const text = fs.readFileSync(path.join(logDir, LOG_FILE_NAME), "utf8");
+  assert.equal(run.outcome, "success");
+  assert.match(text, /collection started/);
+  assert.match(text, /collection finished/);
+  assert.match(text, /ledgerCount=/);
+  assert.equal(text.includes("100000"), false);
+  resetLogForTests();
+  db.close();
+  fs.unlinkSync(file);
+  fs.rmSync(logDir, { recursive: true, force: true });
+});
+
+test("reads transaction HTML only inside the years ART serves online", async () => {
+  const { db, file } = tempDb();
+  const page = new FakePage("ok");
+  const run = await collectAndStore(page, db, {
+    fetchUnitPrices: async () => [],
+  });
+  assert.equal(run.outcome, "success");
+  assert.ok(page.fromDates.length > 0);
+  assert.ok(page.fromDates.every((fromDate) => fromDate !== "01/01/2000"));
+  assert.ok(page.fromDates.includes(auFormDate(transactionHtmlStart())));
+  db.close();
+  fs.unlinkSync(file);
+});
+
 test("collects holdings from investment details when investment is HTML", async () => {
   const { db, file } = tempDb();
   const run = await collectAndStore(new FakePage("ok", true), db, {
@@ -152,7 +218,7 @@ test("writes a snapshot when transaction HTML collection fails", async () => {
   fs.unlinkSync(file);
 });
 
-test("falls back to financial years when ART rejects history from 2000", async () => {
+test("falls back to financial years when ART rejects the transaction HTML window", async () => {
   const { db, file } = tempDb();
   const run = await collectAndStore(new FakePage("long-range-rejected"), db, {
     fetchUnitPrices: async () => [],
@@ -176,3 +242,66 @@ test("records a partial write when every transaction history window is rejected"
   db.close();
   fs.unlinkSync(file);
 });
+
+test("backfills older statement rows on the first collection", async () => {
+  const { db, file } = tempDb();
+  const page = new FakePage("ok", false, true);
+  const run = await collectAndStore(page, db, {
+    fetchUnitPrices: async () => [],
+    extractPdfText: async () => fs.readFileSync(path.join(__dirname, "fixtures", "statement.txt"), "utf8"),
+  });
+  assert.equal(run.outcome, "success");
+  assert.equal(page.statementFetches, 1);
+  assert.equal(page.statementDownloads, 1);
+  assert.equal(db.getState("statements_backfilled"), "1");
+  assert.ok(db.ledgerRows("contributions", "2023-08-01", "2023-08-31").length >= 1);
+  assert.ok(db.ledgerRows("fees", "2023-07-01", "2023-07-31").length >= 1);
+  assert.equal(db.ledgerRows("contributions", "2026-12-10", "2026-12-10").length, 2);
+  db.close();
+  fs.unlinkSync(file);
+});
+
+test("collects only new rows after history and statement backfill exist", async () => {
+  const { db, file } = tempDb();
+  const first = new FakePage("ok", false, true);
+  await collectAndStore(first, db, {
+    fetchUnitPrices: async () => [],
+    extractPdfText: async () => fs.readFileSync(path.join(__dirname, "fixtures", "statement.txt"), "utf8"),
+  });
+  const second = new FakePage("ok", false, true);
+  const run = await collectAndStore(second, db, {
+    fetchUnitPrices: async () => [],
+    extractPdfText: async () => {
+      throw new Error("statement extract should not run");
+    },
+  });
+  assert.equal(run.outcome, "success");
+  assert.equal(second.statementFetches, 0);
+  assert.equal(second.statementDownloads, 0);
+  assert.ok(second.fromDates.every((fromDate) => fromDate !== "01/01/2000"));
+  assert.ok(second.fromDates.includes("31/10/2026"));
+  db.close();
+  fs.unlinkSync(file);
+});
+
+test("retries statement backfill when a statement download fails", async () => {
+  const { db, file } = tempDb();
+  const run = await collectAndStore(new FakePage("ok", false, true, true), db, {
+    fetchUnitPrices: async () => [],
+    extractPdfText: async () => fs.readFileSync(path.join(__dirname, "fixtures", "statement.txt"), "utf8"),
+  });
+  assert.equal(run.outcome, "partial_write");
+  assert.match(run.errorMessage, /statements/);
+  assert.equal(db.getState("statements_backfilled"), "");
+  assert.ok(db.ledgerRows("contributions", "2026-12-10", "2026-12-10").length >= 1);
+  db.close();
+  fs.unlinkSync(file);
+});
+
+function auFormDate(isoDate: string): string {
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) {
+    return isoDate;
+  }
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}

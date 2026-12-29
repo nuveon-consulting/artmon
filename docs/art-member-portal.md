@@ -23,6 +23,7 @@ Useful Member Online pages:
 | Dashboard | `/` |
 | Investments | `/your-account/investments` |
 | Transaction history | `/your-account/transaction-history` |
+| Statements and letters | `/your-account/statements-and-letters` |
 | Concessional contributions | `/contributions/concessional-contributions` |
 | Logout | `/logout` |
 
@@ -295,7 +296,23 @@ The fees detail table columns were Date, Description, Amount. Observed fee descr
 
 Date-range presets on the summary page: Current financial year, Last financial year, Last 6 months, Since 01 July 2025, Custom. The page states that only the current and last financial years are available online; older history is in statements.
 
-artmon-desktop will need either to parse this HTML or find a JSON equivalent. No JSON line-item endpoint was confirmed in this iteration.
+artmon-desktop parses this HTML for recent line items. Older dated contributions, contributions tax, administration fees, and insurance premiums are read from statement PDFs.
+
+### Statements and letters
+
+The statements page embeds the legacy list:
+
+```text
+GET https://secure.australianretirementtrust.com.au/MemberOnline/MemberPortal/Member/Statements?ItemsPerPage=&Page=&OnlineDocumentTypeFilter=Statement&accountCode=SOL
+```
+
+Each statement row includes an issued date, a description, a file type, and a download link:
+
+```text
+GET https://secure.australianretirementtrust.com.au/MemberOnline/MemberPortal/Document/Download?documentId=&isCdmsDocument=True
+```
+
+Annual Statement, Member Statement, and Annual statement notification PDFs contain the older history. Observed statement layouts list employer contributions with a received date, contribution amount, and contribution tax, plus monthly or annual administration fees and insurance premiums. Statement PDFs are parsed in memory and are not stored in SQLite. Live document ids and statement contents are not recorded here.
 
 ### Other authenticated endpoints seen
 
@@ -318,6 +335,7 @@ Write APIs for switches, nominations, and insurance changes exist in the React b
 | `SINSPREM`, summary `Insurance premiums` | fees |
 | `EMPCONTRIB`, `SSCONTRIB`, `MEMCONTRIB`, `GOVCOCONTIB`, `LISCONTRIBUTION`, `SUPATO`, `STRANSFER` | contributions |
 | `STAX`, summary `Taxes`, contributions-tax level-2 labels | tax |
+| Annual and member statement PDFs | older contributions, tax, fees, and insurance |
 | `memberconscontributions` descriptions | contributions summary, not a substitute for dated ledger rows |
 
 Dashboard `lastTransactions[].transactionType` was numeric. Prefer the transaction-history type codes and descriptions for classification.

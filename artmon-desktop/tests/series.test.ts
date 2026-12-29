@@ -204,13 +204,14 @@ test("removes contributions, fees, and tax from investment performance", () => {
   assert.equal(performance[1].amount, "585");
 });
 
-test("stacks contribution value and earnings from later unit prices", () => {
-  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "100000", "110");
+test("stacks earnings, contributions, and prior value back from the snapshot", () => {
+  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "110000", "110");
   const series = contributionEarningsSeries(
     [
       row("2026-12-10", "500", "contribution", "employer_sg"),
       row("2026-12-10", "-75", "tax", "contributions_tax"),
     ],
+    [],
     [
       { optionCode: "BAL", optionName: "Balanced", date: "2026-12-10", unitPrice: "100" },
       { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
@@ -218,18 +219,53 @@ test("stacks contribution value and earnings from later unit prices", () => {
     held,
     { fromDate: "2026-12-01", toDate: "2026-12-31" },
   );
-  assert.equal(series.contributions[0]?.amount, "425");
   assert.equal(series.earnings[0]?.amount, "0");
-  assert.equal(series.total[0]?.amount, "425");
+  assert.equal(series.contributions[0]?.amount, "425");
+  assert.equal(series.stacked[0]?.amount, "100000");
+  assert.equal(series.prior[0]?.amount, "99575");
+  assert.equal(series.total[0]?.amount, "100000");
+  assert.equal(series.earnings[1]?.amount, "10000");
   assert.equal(series.contributions[1]?.amount, "425");
-  assert.equal(series.earnings[1]?.amount, "42.5");
-  assert.equal(series.total[1]?.amount, "467.5");
+  assert.equal(series.stacked[1]?.amount, "100000");
+  assert.equal(series.prior[1]?.amount, "99575");
+  assert.equal(series.total[1]?.amount, "110000");
 });
 
-test("keeps earlier contribution earnings when the selected range starts later", () => {
-  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "100000", "110");
+test("increases cumulative contributions when a later contribution arrives", () => {
+  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "110200", "110");
+  held.holdings[0].units = "1001.81818181";
+  const series = contributionEarningsSeries(
+    [
+      row("2026-12-10", "500", "contribution", "employer_sg"),
+      row("2026-12-20", "200", "contribution", "employer_sg"),
+    ],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-10", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-20", unitPrice: "110" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+    ],
+    held,
+    { fromDate: "2026-12-01", toDate: "2026-12-31" },
+  );
+  assert.equal(series.contributions[0]?.amount, "500");
+  assert.equal(series.prior[0]?.amount, "99500");
+  assert.equal(series.total[0]?.amount, "100000");
+  assert.equal(series.contributions[1]?.amount, "700");
+  assert.equal(series.earnings[1]?.amount, "10000");
+  assert.equal(series.stacked[1]?.amount, "100200");
+  assert.equal(series.prior[1]?.amount, "99500");
+  assert.equal(series.contributions[2]?.amount, "700");
+  assert.equal(series.earnings[2]?.amount, "10000");
+  assert.equal(series.prior[2]?.amount, "99500");
+  assert.equal(series.total[2]?.amount, "110200");
+});
+
+test("keeps earlier cumulative contributions when the selected range starts later", () => {
+  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "110000", "110");
   const series = contributionEarningsSeries(
     [row("2026-12-10", "500", "contribution", "employer_sg")],
+    [],
     [
       { optionCode: "BAL", optionName: "Balanced", date: "2026-12-10", unitPrice: "100" },
       { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
@@ -239,8 +275,58 @@ test("keeps earlier contribution earnings when the selected range starts later",
   );
   assert.equal(series.contributions.length, 1);
   assert.equal(series.contributions[0]?.date, "2026-12-23");
-  assert.equal(series.earnings[0]?.amount, "50");
-  assert.equal(series.total[0]?.amount, "550");
+  assert.equal(series.contributions[0]?.amount, "500");
+  assert.equal(series.earnings[0]?.amount, "10000");
+  assert.equal(series.stacked[0]?.amount, "100000");
+  assert.equal(series.prior[0]?.amount, "99500");
+  assert.equal(series.total[0]?.amount, "110000");
+});
+
+test("lets fees reduce reconstructed account value without reducing the contributions line", () => {
+  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "109989", "110");
+  held.holdings[0].units = "999.9";
+  const series = contributionEarningsSeries(
+    [row("2026-12-10", "500", "contribution", "employer_sg")],
+    [row("2026-12-15", "-10", "fee", "admin_fee_flat")],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-10", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-15", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+    ],
+    held,
+    { fromDate: "2026-12-01", toDate: "2026-12-31" },
+  );
+  assert.equal(series.contributions[0]?.amount, "500");
+  assert.equal(series.prior[0]?.amount, "99500");
+  assert.equal(series.contributions[2]?.amount, "500");
+  assert.equal(series.earnings[1]?.amount, "0");
+  assert.equal(series.prior[1]?.amount, "99490");
+  assert.equal(series.total[1]?.amount, "99990");
+  assert.equal(series.earnings[2]?.amount, "9999");
+  assert.equal(series.prior[2]?.amount, "99490");
+  assert.equal(series.total[2]?.amount, "109989");
+});
+
+test("increases cumulative earnings when later unit prices rise", () => {
+  const held = snapshot("2026-12-24T01:00:00Z", "2026-12-24", "120000", "120");
+  const series = contributionEarningsSeries(
+    [row("2026-12-10", "500", "contribution", "employer_sg")],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-10", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-24", unitPrice: "120" },
+    ],
+    held,
+    { fromDate: "2026-12-01", toDate: "2026-12-31" },
+  );
+  assert.equal(series.earnings[0]?.amount, "0");
+  assert.equal(series.earnings[1]?.amount, "10000");
+  assert.equal(series.earnings[2]?.amount, "20000");
+  assert.equal(series.contributions[2]?.amount, "500");
+  assert.equal(series.stacked[2]?.amount, "100000");
+  assert.equal(series.prior[2]?.amount, "99500");
+  assert.equal(series.total[2]?.amount, "120000");
 });
 
 test("measures unit-price performance on units already held", () => {

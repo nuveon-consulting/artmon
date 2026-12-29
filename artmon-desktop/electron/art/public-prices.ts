@@ -20,6 +20,7 @@ export type PublicFetch = (url: string, init: { headers: Record<string, string>;
 export async function fetchHeldUnitPrices(
   holdings: Holding[],
   fetchImpl: PublicFetch = defaultPublicFetch,
+  fromDateFor?: (optionCode: string) => string,
 ): Promise<UnitPricePoint[]> {
   const points: UnitPricePoint[] = [];
   const seen = new Set<string>();
@@ -30,7 +31,12 @@ export async function fetchHeldUnitPrices(
     }
     seen.add(optionCode);
     const range = await fetchEffectiveDates(optionCode, fetchImpl);
-    const history = await fetchUnitPriceHistory(optionCode, range.fromDate, range.toDate, fetchImpl);
+    const requestedFrom = fromDateFor?.(optionCode) ?? "";
+    const fromDate = requestedFrom && requestedFrom > range.fromDate ? requestedFrom : range.fromDate;
+    if (fromDate > range.toDate) {
+      continue;
+    }
+    const history = await fetchUnitPriceHistory(optionCode, fromDate, range.toDate, fetchImpl);
     for (const row of history) {
       points.push({
         optionCode,

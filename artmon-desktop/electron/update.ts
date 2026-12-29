@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { logWarn } from "./log.js";
 import type { UpdateStatus } from "./types.js";
 
 export const CHECKSUMS_FILE = "SHA256SUMS";
@@ -414,7 +415,7 @@ export class AppUpdater {
         error: "",
         latestVersion: "",
       });
-      console.info(`artmon update check failed: ${errorClass(error)}`);
+      logWarn("update check failed", { errorClass: errorClass(error) });
       return this.status();
     }
   }

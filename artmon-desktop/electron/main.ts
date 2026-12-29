@@ -4,6 +4,7 @@ import { AuthSession } from "./auth.js";
 import { refreshHeldUnitPrices } from "./collect.js";
 import { ArtmonDb } from "./db.js";
 import { appIconPath, applyDockIcon } from "./icon.js";
+import { configureLog, logError, logInfo } from "./log.js";
 import { isThemePreference, readThemePreference, writeThemePreference } from "./preferences.js";
 import { refreshPublicMarketHistory } from "./public-history.js";
 import { defaultRange, queryHistory } from "./query.js";
@@ -22,6 +23,10 @@ function databasePath(): string {
 
 function preferencesPath(): string {
   return path.join(app.getPath("userData"), "artmon-preferences.json");
+}
+
+function logDirectory(): string {
+  return app.getPath("userData");
 }
 
 function resolvedTheme(): ResolvedTheme {
@@ -99,7 +104,16 @@ function currentView() {
   if (!db || !auth) {
     throw new Error("artmon is not ready");
   }
-  return queryHistory(db, range, auth.loginStep(), auth.isActive(), auth.lastError(), publicHistoryError);
+  return queryHistory(
+    db,
+    range,
+    auth.loginStep(),
+    auth.isActive(),
+    auth.lastError(),
+    publicHistoryError,
+    auth.isCollecting(),
+    auth.collectionStatus(),
+  );
 }
 
 async function refreshStoredPublicMarketHistory(): Promise<void> {
@@ -165,7 +179,7 @@ function registerIpc(): void {
       throw new Error("artmon is not ready");
     }
     const result = await auth.check();
-    if (result.step === "authenticated") {
+    if (result.step === "authenticated" && !result.collecting) {
       await refreshStoredPublicMarketHistory();
     }
     return result;
@@ -213,7 +227,19 @@ function packagedUpdateFeedPath(): string {
   return path.join(process.resourcesPath, UPDATE_FEED_FILE);
 }
 
+process.on("uncaughtException", (error) => {
+  logError("uncaught exception", { error: error.message });
+});
+
+process.on("unhandledRejection", (reason) => {
+  logError("unhandled rejection", {
+    error: reason instanceof Error ? reason.message : "rejected",
+  });
+});
+
 app.whenReady().then(() => {
+  configureLog(logDirectory());
+  logInfo("app started", { packaged: app.isPackaged, version: app.getVersion() });
   db = new ArtmonDb(databasePath());
   auth = new AuthSession(db);
   applyDockIcon();
@@ -244,6 +270,7 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
+  logInfo("app stopping");
   updater?.stop();
   void auth?.close();
   db?.close();

@@ -213,77 +213,219 @@ export function historyCharts(
 }
 
 export function emptyContributionEarnings(): ContributionEarningsChart {
-  return { contributions: [], earnings: [], total: [] };
+  return { contributions: [], earnings: [], stacked: [], prior: [], total: [] };
 }
 
 export function contributionEarningsSeries(
-  rows: LedgerRow[],
+  contributionRows: LedgerRow[],
+  feeRows: LedgerRow[],
   unitPrices: UnitPricePoint[],
   snapshot: Snapshot | null,
   range: HistoryQuery,
 ): ContributionEarningsChart {
-  const prices = weightedUnitPrices(unitPrices, snapshot);
-  if (prices.length === 0) {
+  if (!snapshot) {
     return emptyContributionEarnings();
   }
-  const events = rows
-    .filter((row) => row.kind === "contribution" || row.kind === "tax")
+  const values = reconstructAccountValues(contributionRows, feeRows, unitPrices, snapshot);
+  if (values.length === 0) {
+    return emptyContributionEarnings();
+  }
+  const dailyEarnings = dailyEarningsByDate(values, contributionRows, feeRows);
+  const dailyContributions = dailyContributionTotals(contributionRows);
+  const last = values[values.length - 1];
+  let contributionAggregate = "0";
+  let earningsAggregate = "0";
+  for (const [date, amount] of dailyContributions) {
+    if (date <= last.date) {
+      contributionAggregate = addMoney(contributionAggregate, amount);
+    }
+  }
+  for (const point of values) {
+    earningsAggregate = addMoney(earningsAggregate, dailyEarnings.get(point.date) ?? "0");
+  }
+  const backwards: Array<{
+    date: string;
+    contributionAmount: string;
+    earned: string;
+    stackedAmount: string;
+    priorAmount: string;
+    totalAmount: string;
+  }> = [];
+  for (let index = values.length - 1; index >= 0; index -= 1) {
+    const point = values[index];
+    const contributionAmount = cents(contributionAggregate);
+    const earned = cents(earningsAggregate);
+    const totalAmount = cents(point.amount);
+    const priorAmount = cents(subtractMoney(subtractMoney(totalAmount, earned), contributionAmount));
+    const stackedAmount = cents(addMoney(priorAmount, contributionAmount));
+    backwards.push({
+      date: point.date,
+      contributionAmount,
+      earned,
+      stackedAmount,
+      priorAmount,
+      totalAmount,
+    });
+    const previousDate = index > 0 ? values[index - 1].date : "";
+    contributionAggregate = subtractMoney(
+      contributionAggregate,
+      contributionTotalAfter(dailyContributions, previousDate, point.date),
+    );
+    earningsAggregate = subtractMoney(earningsAggregate, dailyEarnings.get(point.date) ?? "0");
+  }
+  const displayed = backwards
     .slice()
-    .sort((left, right) => left.effectiveDate.localeCompare(right.effectiveDate) || left.id.localeCompare(right.id));
-  if (events.length === 0) {
+    .reverse()
+    .filter((point) => point.date >= range.fromDate && point.date <= range.toDate);
+  if (displayed.length === 0) {
     return emptyContributionEarnings();
   }
   const contributions: ChartPoint[] = [];
   const earnings: ChartPoint[] = [];
+  const stacked: ChartPoint[] = [];
+  const prior: ChartPoint[] = [];
   const total: ChartPoint[] = [];
-  let units = "0";
-  let net = "0";
-  let eventIndex = 0;
-  let applied = false;
-  for (const price of prices) {
-    while (eventIndex < events.length && events[eventIndex].effectiveDate <= price.date) {
-      const event = events[eventIndex];
-      const eventPrice = priceOnOrBefore(prices, event.effectiveDate) ?? price;
-      if (eventPrice.amount !== "0") {
-        units = addMoney(units, divideMoney(event.amount, eventPrice.amount, 8));
-        net = addMoney(net, event.amount);
-        applied = true;
-      }
-      eventIndex += 1;
-    }
-    if (!applied || price.date < range.fromDate || price.date > range.toDate) {
-      continue;
-    }
-    const contributionAmount = cents(net);
-    const totalAmount = cents(multiplyMoney(units, price.amount));
-    const earned = subtractMoney(totalAmount, contributionAmount);
+  for (const point of displayed) {
     contributions.push({
-      date: price.date,
-      amount: contributionAmount,
-      hover: `Contributions: ${contributionAmount} AUD`,
+      date: point.date,
+      amount: point.contributionAmount,
+      hover: `Contributions: ${point.contributionAmount} AUD`,
     });
     earnings.push({
-      date: price.date,
-      amount: earned,
-      hover: `Earnings: ${earned} AUD`,
+      date: point.date,
+      amount: point.earned,
+      hover: `Earnings: ${point.earned} AUD`,
+    });
+    stacked.push({
+      date: point.date,
+      amount: point.stackedAmount,
+      hover: `Prior value and contributions: ${point.stackedAmount} AUD`,
+    });
+    prior.push({
+      date: point.date,
+      amount: point.priorAmount,
+      hover: `Prior value: ${point.priorAmount} AUD`,
     });
     total.push({
-      date: price.date,
-      amount: totalAmount,
+      date: point.date,
+      amount: point.totalAmount,
       hover: [
-        `Contributions: ${contributionAmount} AUD`,
-        `Earnings: ${earned} AUD`,
-        `Total: ${totalAmount} AUD`,
+        `Earnings: ${point.earned} AUD`,
+        `Contributions: ${point.contributionAmount} AUD`,
+        `Prior value: ${point.priorAmount} AUD`,
+        `Account value: ${point.totalAmount} AUD`,
       ].join("\n"),
     });
   }
-  return { contributions, earnings, total };
+  return { contributions, earnings, stacked, prior, total };
 }
 
-function weightedUnitPrices(
+function dailyContributionTotals(contributionRows: LedgerRow[]): Map<string, string> {
+  const totals = new Map<string, string>();
+  for (const row of contributionRows) {
+    if (row.kind !== "contribution" && row.kind !== "tax") {
+      continue;
+    }
+    totals.set(row.effectiveDate, addMoney(totals.get(row.effectiveDate) ?? "0", row.amount));
+  }
+  return totals;
+}
+
+function contributionTotalAfter(dailyContributions: Map<string, string>, afterDate: string, throughDate: string): string {
+  let total = "0";
+  for (const [date, amount] of dailyContributions) {
+    if (date > afterDate && date <= throughDate) {
+      total = addMoney(total, amount);
+    }
+  }
+  return total;
+}
+
+function dailyEarningsByDate(
+  values: Array<{ date: string; amount: string }>,
+  contributionRows: LedgerRow[],
+  feeRows: LedgerRow[],
+): Map<string, string> {
+  const flows = [...contributionRows, ...feeRows]
+    .filter(isAccountCashFlow)
+    .slice()
+    .sort((left, right) => left.effectiveDate.localeCompare(right.effectiveDate) || left.id.localeCompare(right.id));
+  const earningsByDate = new Map<string, string>();
+  let flowIndex = 0;
+  let previous: { date: string; amount: string } | null = null;
+  for (const point of values) {
+    if (previous) {
+      let cash = "0";
+      while (flowIndex < flows.length && flows[flowIndex].effectiveDate <= point.date) {
+        if (flows[flowIndex].effectiveDate > previous.date) {
+          cash = addMoney(cash, flows[flowIndex].amount);
+        }
+        flowIndex += 1;
+      }
+      earningsByDate.set(point.date, subtractMoney(subtractMoney(point.amount, previous.amount), cash));
+    } else {
+      while (flowIndex < flows.length && flows[flowIndex].effectiveDate <= point.date) {
+        flowIndex += 1;
+      }
+      earningsByDate.set(point.date, "0");
+    }
+    previous = point;
+  }
+  return earningsByDate;
+}
+
+function reconstructAccountValues(
+  contributionRows: LedgerRow[],
+  feeRows: LedgerRow[],
   unitPrices: UnitPricePoint[],
-  snapshot: Snapshot | null,
+  snapshot: Snapshot,
 ): Array<{ date: string; amount: string }> {
+  const holdings = snapshot.holdings.filter((holding) => holding.optionCode.trim() && holding.units);
+  if (holdings.length === 0) {
+    return [];
+  }
+  const pricesByOption = groupUnitPrices(unitPrices);
+  const dates = [...new Set(unitPrices.map((point) => point.date).filter(Boolean))].sort();
+  if (dates.length === 0) {
+    return [];
+  }
+  const flows = [...contributionRows, ...feeRows]
+    .filter(isAccountCashFlow)
+    .slice()
+    .sort((left, right) => left.effectiveDate.localeCompare(right.effectiveDate) || left.id.localeCompare(right.id));
+  const units = new Map<string, string>();
+  for (const holding of holdings) {
+    units.set(holding.optionCode.trim(), normalizeMoney(holding.units));
+  }
+  for (let index = flows.length - 1; index >= 0; index -= 1) {
+    const flow = flows[index];
+    if (flow.effectiveDate <= dates[0]) {
+      continue;
+    }
+    applyCashFlow(units, holdings, pricesByOption, flow, true);
+  }
+  const snapshotDate = snapshot.unitPriceDate || snapshot.balanceDate;
+  const points: Array<{ date: string; amount: string }> = [];
+  let flowIndex = 0;
+  while (flowIndex < flows.length && flows[flowIndex].effectiveDate <= dates[0]) {
+    flowIndex += 1;
+  }
+  for (const date of dates) {
+    while (flowIndex < flows.length && flows[flowIndex].effectiveDate <= date) {
+      applyCashFlow(units, holdings, pricesByOption, flows[flowIndex], false);
+      flowIndex += 1;
+    }
+    const reconstructed = holdingValue(units, holdings, pricesByOption, date);
+    if (!reconstructed) {
+      continue;
+    }
+    const amount = date === dates[dates.length - 1] || date === snapshotDate ? snapshot.accountBalance : reconstructed;
+    points.push({ date, amount });
+  }
+  return points;
+}
+
+function groupUnitPrices(unitPrices: UnitPricePoint[]): Map<string, UnitPricePoint[]> {
   const byOption = new Map<string, UnitPricePoint[]>();
   for (const point of unitPrices) {
     const code = point.optionCode.trim();
@@ -297,57 +439,101 @@ function weightedUnitPrices(
   for (const series of byOption.values()) {
     series.sort((left, right) => left.date.localeCompare(right.date));
   }
-  const holdings = snapshot?.holdings.filter((holding) => holding.optionCode.trim()) ?? [];
-  const weights = optionWeights(holdings, [...byOption.keys()]);
-  if (weights.length === 0) {
-    return [];
-  }
-  const dates = [...new Set(unitPrices.map((point) => point.date).filter(Boolean))].sort();
-  const points: Array<{ date: string; amount: string }> = [];
-  for (const date of dates) {
-    let weighted = "0";
-    let weightTotal = "0";
-    for (const weight of weights) {
-      const price = lastPriceOnOrBefore(byOption.get(weight.code) ?? [], date);
-      if (!price) {
-        continue;
-      }
-      weighted = addMoney(weighted, multiplyMoney(price, weight.weight));
-      weightTotal = addMoney(weightTotal, weight.weight);
+  return byOption;
+}
+
+function isAccountCashFlow(row: LedgerRow): boolean {
+  switch (row.kind) {
+    case "contribution":
+    case "tax":
+    case "fee":
+    case "insurance":
+      return true;
+    case "performance":
+    case "other":
+      return false;
+    default: {
+      const exhaustive: never = row.kind;
+      throw new Error(`Unhandled ledger kind: ${exhaustive}`);
     }
-    if (weightTotal === "0") {
+  }
+}
+
+function applyCashFlow(
+  units: Map<string, string>,
+  holdings: Snapshot["holdings"],
+  pricesByOption: Map<string, UnitPricePoint[]>,
+  flow: LedgerRow,
+  reverse: boolean,
+): void {
+  const code = optionForFlow(flow, holdings);
+  const current = units.get(code);
+  if (!current) {
+    return;
+  }
+  const price = cashFlowPrice(pricesByOption.get(code) ?? [], flow.effectiveDate);
+  if (!price || price === "0") {
+    return;
+  }
+  const delta = divideMoney(flow.amount, price, 8);
+  units.set(code, reverse ? subtractMoney(current, delta) : addMoney(current, delta));
+}
+
+function optionForFlow(flow: LedgerRow, holdings: Snapshot["holdings"]): string {
+  const name = flow.optionName.trim();
+  if (name) {
+    const match = holdings.find((holding) => holding.optionName === name || holding.optionCode === name);
+    if (match) {
+      return match.optionCode.trim();
+    }
+  }
+  if (holdings.length === 1) {
+    return holdings[0].optionCode.trim();
+  }
+  return holdings.reduce((largest, holding) =>
+    compareUnits(holding.units, largest.units) > 0 ? holding : largest,
+  ).optionCode.trim();
+}
+
+function compareUnits(left: string, right: string): number {
+  try {
+    return normalizeMoney(left) === normalizeMoney(right)
+      ? 0
+      : subtractMoney(normalizeMoney(left), normalizeMoney(right)).startsWith("-")
+        ? -1
+        : 1;
+  } catch {
+    return 0;
+  }
+}
+
+function cashFlowPrice(series: UnitPricePoint[], date: string): string {
+  const onOrBefore = lastPriceOnOrBefore(series, date);
+  if (onOrBefore) {
+    return onOrBefore;
+  }
+  return series[0]?.unitPrice ?? "";
+}
+
+function holdingValue(
+  units: Map<string, string>,
+  holdings: Snapshot["holdings"],
+  pricesByOption: Map<string, UnitPricePoint[]>,
+  date: string,
+): string {
+  let total = "0";
+  let priced = false;
+  for (const holding of holdings) {
+    const code = holding.optionCode.trim();
+    const price = lastPriceOnOrBefore(pricesByOption.get(code) ?? [], date);
+    const held = units.get(code);
+    if (!price || !held) {
       continue;
     }
-    points.push({ date, amount: divideMoney(weighted, weightTotal, 8) });
+    total = addMoney(total, multiplyMoney(held, price));
+    priced = true;
   }
-  return points;
-}
-
-function optionWeights(
-  holdings: Snapshot["holdings"],
-  optionCodes: string[],
-): Array<{ code: string; weight: string }> {
-  const held = holdings.filter((holding) => optionCodes.includes(holding.optionCode.trim()));
-  if (held.length > 0) {
-    const weights = held.map((holding) => ({
-      code: holding.optionCode.trim(),
-      weight: allocationWeight(holding.allocation),
-    }));
-    if (weights.some((item) => item.weight !== "0")) {
-      return weights;
-    }
-    return held.map((holding) => ({ code: holding.optionCode.trim(), weight: "1" }));
-  }
-  return optionCodes.map((code) => ({ code, weight: "1" }));
-}
-
-function allocationWeight(allocation: string): string {
-  const trimmed = allocation.trim().replace(/%$/, "");
-  try {
-    return normalizeMoney(trimmed || "0");
-  } catch {
-    return "0";
-  }
+  return priced ? total : "";
 }
 
 function lastPriceOnOrBefore(series: UnitPricePoint[], date: string): string {
@@ -357,20 +543,6 @@ function lastPriceOnOrBefore(series: UnitPricePoint[], date: string): string {
       break;
     }
     latest = point.unitPrice;
-  }
-  return latest;
-}
-
-function priceOnOrBefore(
-  prices: Array<{ date: string; amount: string }>,
-  date: string,
-): { date: string; amount: string } | null {
-  let latest: { date: string; amount: string } | null = null;
-  for (const price of prices) {
-    if (price.date > date) {
-      break;
-    }
-    latest = price;
   }
   return latest;
 }

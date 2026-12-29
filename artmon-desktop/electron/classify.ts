@@ -114,6 +114,12 @@ function refineByDescription(
   if (mapped.kind === "tax" && text.includes("contribution")) {
     return { kind: "tax", subtype: "contributions_tax" };
   }
+  if (text.includes("contribution tax adjustment") || text.includes("contributions tax")) {
+    return { kind: "tax", subtype: "contributions_tax" };
+  }
+  if (text.includes("compassionate")) {
+    return { kind: "other", subtype: "withdrawal" };
+  }
   return mapped;
 }
 

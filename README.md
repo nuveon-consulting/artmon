@@ -71,14 +71,16 @@ Collection happens when the owner signs in, and again on an in-session refresh. 
 Each successful collection:
 
 1. Uses the authenticated ART cookie session held in the Electron main process.
-2. Fetches the current account snapshot and transactions from 1 January 2000 through the latest unit-price date. Member Online may still return only the history it keeps online.
+2. Fetches the current account snapshot. The first collection, and any later collection before statement history is stored, reads Member Online transaction line items for the current and last financial years and annual and member statements for older dated contributions, tax, fees, and insurance. After that local history exists, collection requests only recent transactions and unit prices, with a short overlap so late postings are not missed.
 3. Classifies each new transaction into performance, fees, contributions, tax, insurance, or other.
 4. Writes a snapshot, upserts ledger records, and records the collection outcome.
-5. Fetches daily public unit prices for the held options and stores them for the unit prices chart.
+5. Fetches daily public unit prices for the held options and stores them for the unit prices chart. The first collection loads the full published history. Later collections request prices from the latest stored date, with a short overlap.
 6. Downloads current monthly CPI and historic quarterly CPI from the Reserve Bank of Australia tables that republish the ABS all-groups index.
 7. Downloads daily and monthly RBA cash rates, and the cash rate total return index used to offset unit prices against historic cash rates.
 
 Collections are idempotent. Replaying a window must not duplicate ledger rows. Transaction identity comes from ART’s own identifiers when present; otherwise from a stable hash of date, amount, type, and description.
+
+The Collection page shows when a collection is running, the current collection step, whether the last run succeeded, how many new ledger rows were stored, and the stored contribution and fee date coverage. A later refresh waits for any collection already in progress rather than starting a second overlapping download.
 
 If ART is unreachable, the app still opens on existing SQLite history and records that collection failed.
 
@@ -106,13 +108,15 @@ When the app starts, it opens the local database and presents whatever history i
 
 1. Opens or creates the local SQLite database and applies any schema migrations.
 2. Downloads historic monthly and quarterly CPI, daily and monthly RBA cash rates, and the cash rate total return index. The same download can be run from the Collection page without signing in to ART. If holdings are already stored, it also fetches daily public unit prices for those options and upserts them into SQLite. The Public history page shows the stored date coverage for CPI and cash rates. Login, ART refresh, public-history download, and collection errors stay on the Collection page.
-3. Queries SQLite from 1 January 2000 by default and returns performance, fees, and contributions as separate view models, plus the latest snapshot and chart series for those same ranges. The side menu opens Data pages for the snapshot, ledgers, public history, and collection log, and Reports pages for the charts. The unit prices chart is the daily unit price of each held option, independent of contributions and account fees, with a trend line and effective annual growth rate. The CPI-adjusted unit prices chart restates those unit prices in current purchasing power using the latest CPI and the CPI in force on each date, with a trend line and effective annual real growth rate. The RBA-rate-adjusted unit prices chart restates those unit prices against the cash rate total return index, with a trend line and effective annual rate after that adjustment. Fees, contributions, and tax share one report as separate bars. The earnings from contributions report is a stacked line chart of cumulative net contributions and the investment earnings on those contributed units.
+3. Queries SQLite from 1 January 2000 by default and returns performance, fees, and contributions as separate view models, plus the latest snapshot and chart series for those same ranges. The side menu opens Data pages for the snapshot, ledgers, public history, and collection log, and Reports pages for the charts. The unit prices chart is the daily unit price of each held option, independent of contributions and account fees, with a trend line and effective annual growth rate. The CPI-adjusted unit prices chart restates those unit prices in current purchasing power using the latest CPI and the CPI in force on each date, with a trend line and effective annual real growth rate. The RBA-rate-adjusted unit prices chart restates those unit prices against the cash rate total return index, with a trend line and effective annual rate after that adjustment. Fees, contributions, and tax share one report as separate bars. The earnings from contributions report stacks earnings at the top, then contributions, then a muted prior-value area, walked backwards from the current account value.
 4. If the owner signs in from Collection, collects from ART and upserts the new snapshot and ledger rows.
 5. Queries SQLite again so the views and charts show the updated history.
 
 A later refresh during the same session may repeat collection while the cookie session is valid. After collection, presentation queries SQLite.
 
 The SQLite file lives on the local machine, outside the repository, integrated in the app’s user-data directory. A typical location is `~/Library/Application Support/artmon-desktop/artmon.sqlite` on macOS. Deleting the database removes local history. ART Member Online still holds only the current and recent portal view; artmon’s durable archive is this SQLite file.
+
+The same directory holds `artmon.log`. The main process writes startup, login, collection, ART request, public-history, and update events there, including collection steps, request paths, durations, counts, and error classes. The log rotates to `artmon.log.1` after it reaches 1 MB. It does not record passwords, one-time codes, cookies, session tokens, balances, TFNs, or raw authenticated response bodies.
 
 ## Data layout
 
@@ -198,6 +202,7 @@ artmon/
       query.ts                 # range queries and view models
       money.ts                 # decimal-string AUD amounts
       preferences.ts           # stored light/dark theme preference
+      log.ts                   # application log in the user-data directory
       icon.ts                  # App icon path and macOS Dock icon
       update.ts                # GitHub Release check, download, and install
     src/
@@ -240,7 +245,7 @@ Use the **Debug artmon** run profile to launch a local debug session. That profi
 
 Each launch opens the local SQLite database and presents stored history. After the owner completes interactive ART login, the app collects from the portal and updates SQLite.
 
-`npm test` covers classification, identity, HTML/JSON parsing, CPI and cash-rate parsing, money handling, update-release parsing, and SQLite ingest/query logic. Those tests must not call ART, the live RBA tables, or GitHub. After UI changes, run the Electron app and exercise login, collection, the side menu, the affected data pages and reports, and a date-range change.
+`npm test` covers classification, identity, HTML/JSON/statement parsing, CPI and cash-rate parsing, money handling, update-release parsing, and SQLite ingest/query logic. Those tests must not call ART, the live RBA tables, or GitHub. After UI changes, run the Electron app and exercise login, collection, the side menu, the affected data pages and reports, and a date-range change.
 
 ## Packaged builds
 
@@ -275,7 +280,7 @@ Packaged output is written to `artmon-desktop/release/`. SQLite stays in the Ele
 
 ## Status
 
-The initial artmon-desktop MVP is in place: official ART login in an Electron window, collection, SQLite history, and separate performance, fees, and contributions views with interactive charts. The unit prices chart shows the daily unit-price series for held options, independent of contributions and account fees. The CPI-adjusted unit prices chart offsets that series against current and historic CPI, with a trend line and effective annual real growth rate. The RBA-rate-adjusted unit prices chart offsets that series against the historic cash rate total return index. Fees, contributions, and tax are drawn together as separate bars. The earnings from contributions report stacks cumulative net contributions with the investment earnings on those contributed units. Packaged builds notify when a newer GitHub Release is available and can install that update from the app.
+The initial artmon-desktop MVP is in place: official ART login in an Electron window, collection, SQLite history, and separate performance, fees, and contributions views with interactive charts. The unit prices chart shows the daily unit-price series for held options, independent of contributions and account fees. The CPI-adjusted unit prices chart offsets that series against current and historic CPI, with a trend line and effective annual real growth rate. The RBA-rate-adjusted unit prices chart offsets that series against the historic cash rate total return index. Fees, contributions, and tax are drawn together as separate bars. The earnings from contributions report stacks earnings at the top, then contributions, then a muted prior-value area, walked backwards from the current account value. Packaged builds notify when a newer GitHub Release is available and can install that update from the app.
 
 ## Disclaimer
 

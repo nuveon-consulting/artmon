@@ -174,6 +174,8 @@ export interface UnitPriceTrend {
 export interface ContributionEarningsChart {
   contributions: ChartPoint[];
   earnings: ChartPoint[];
+  stacked: ChartPoint[];
+  prior: ChartPoint[];
   total: ChartPoint[];
 }
 
@@ -202,12 +204,17 @@ export interface HistoryView {
   lastRun: RunLog | null;
   loginStep: LoginStep;
   sessionActive: boolean;
+  collecting: boolean;
+  collectionProgress: string;
   collectionError: string;
+  contributionCoverage: SeriesCoverage | null;
+  feeCoverage: SeriesCoverage | null;
   publicHistory: PublicHistoryStatus;
 }
 
 export interface LoginResult {
   step: LoginStep;
   error: string;
+  collecting: boolean;
   mfaModes: Array<"Email" | "SMS">;
 }

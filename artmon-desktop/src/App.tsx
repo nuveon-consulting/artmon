@@ -58,7 +58,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!view || (view.loginStep !== "browser" && !(view.sessionActive && !view.snapshot))) {
+    if (
+      !view ||
+      (view.loginStep !== "browser" && !view.collecting && !(view.sessionActive && !view.snapshot))
+    ) {
       return;
     }
     const timer = window.setInterval(() => {
@@ -72,10 +75,12 @@ export function App() {
   async function pollLogin(): Promise<void> {
     const result = await window.artmon.checkLogin();
     const nextView = await window.artmon.query(range);
+    setBusy(result.collecting || nextView.collecting);
     setView({
       ...nextView,
       loginStep: result.step,
-      collectionError: result.error || nextView.collectionError,
+      collecting: result.collecting || nextView.collecting,
+      collectionError: result.collecting ? "" : result.error || nextView.collectionError,
       sessionActive: result.step === "authenticated",
     });
   }
@@ -98,6 +103,7 @@ export function App() {
       setView({
         ...nextView,
         loginStep: started.step,
+        collecting: started.collecting,
         collectionError: started.error,
         sessionActive: started.step === "authenticated",
       });
@@ -108,8 +114,11 @@ export function App() {
 
   async function refresh(): Promise<void> {
     setBusy(true);
+    setView((current) => (current ? { ...current, collecting: true, collectionError: "" } : current));
     try {
       setView(await window.artmon.refresh());
+    } catch {
+      setView(await window.artmon.query(range));
     } finally {
       setBusy(false);
     }

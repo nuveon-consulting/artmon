@@ -14,6 +14,8 @@ export function queryHistory(
   sessionActive: boolean,
   collectionError: string,
   publicHistoryError = "",
+  collecting = false,
+  collectionProgress = "",
 ): HistoryView {
   const snapshot = db.latestSnapshot();
   const snapshotSeries = db.snapshotsInRange(range.fromDate, range.toDate);
@@ -27,9 +29,12 @@ export function queryHistory(
   const persistedError =
     lastRun && lastRun.outcome !== "success" && lastRun.errorMessage ? lastRun.errorMessage : "";
   const charts = historyCharts(snapshotSeries, fees, contributions, unitPrices, cpiHistory, cashIndexHistory);
+  const snapshotDate = snapshot?.unitPriceDate || snapshot?.balanceDate || range.toDate;
+  const historyTo = snapshotDate > range.toDate ? snapshotDate : range.toDate;
   charts.contributionEarnings = contributionEarningsSeries(
-    db.ledgerRows("contributions", "2000-01-01", range.toDate),
-    db.unitPricesInRange("2000-01-01", range.toDate),
+    db.ledgerRows("contributions", "2000-01-01", historyTo),
+    db.ledgerRows("fees", "2000-01-01", historyTo),
+    db.unitPricesInRange("2000-01-01", historyTo),
     snapshot,
     range,
   );
@@ -43,7 +48,11 @@ export function queryHistory(
     lastRun,
     loginStep,
     sessionActive,
-    collectionError: collectionError || persistedError,
+    collecting,
+    collectionProgress: collecting ? collectionProgress : "",
+    collectionError: collecting ? "" : collectionError || persistedError,
+    contributionCoverage: db.ledgerCoverage("contributions"),
+    feeCoverage: db.ledgerCoverage("fees"),
     publicHistory: publicHistoryStatus(db, publicHistoryError),
   };
 }

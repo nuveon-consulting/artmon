@@ -2,25 +2,36 @@ import { collectPortalData, keepSessionAlive } from "./art/client.js";
 import type { PortalPage } from "./art/page.js";
 import { historicalBalancesFromDashboard, snapshotFromPayloads } from "./art/parse-json.js";
 import { fetchHeldUnitPrices } from "./art/public-prices.js";
+import { collectStatementTransactions, type PdfTextExtractor } from "./art/statements.js";
+import {
+  HISTORY_START,
+  INCREMENTAL_OVERLAP_DAYS,
+  STATEMENTS_BACKFILLED_KEY,
+  shiftIsoDate,
+  transactionHtmlStart,
+} from "./art/urls.js";
 import { classifySnapshotDelta, classifyTransaction, ledgerTable } from "./classify.js";
 import type { ArtmonDb } from "./db.js";
 import { runId } from "./identity.js";
-import type { Holding, LedgerRow, RunLog, UnitPricePoint } from "./types.js";
+import { logError, logInfo, logWarn } from "./log.js";
+import type { Holding, LedgerRow, RunLog, SourceTransaction, UnitPricePoint } from "./types.js";
 
 export interface CollectOptions {
   fetchUnitPrices?: (holdings: Holding[]) => Promise<UnitPricePoint[]>;
+  extractPdfText?: PdfTextExtractor;
+  onProgress?: (message: string) => void;
 }
 
 export async function refreshHeldUnitPrices(
   db: ArtmonDb,
   holdings: Holding[],
   capturedAt: string,
-  fetchUnitPrices: (holdings: Holding[]) => Promise<UnitPricePoint[]> = fetchHeldUnitPrices,
+  fetchUnitPrices?: (holdings: Holding[]) => Promise<UnitPricePoint[]>,
 ): Promise<void> {
   if (holdings.length === 0) {
     return;
   }
-  const points = await fetchUnitPrices(holdings);
+  const points = await (fetchUnitPrices ?? ((held) => fetchIncrementalUnitPrices(db, held)))(holdings);
   db.upsertUnitPrices(points, capturedAt);
 }
 
@@ -30,12 +41,49 @@ export async function collectAndStore(
   options: CollectOptions = {},
 ): Promise<RunLog> {
   const startedAt = new Date().toISOString();
+  const startedMs = Date.now();
+  const reportProgress = (message: string) => {
+    options.onProgress?.(message);
+    logInfo("collection step", { step: message });
+  };
   try {
+    reportProgress("Checking the ART session");
     const alive = await keepSessionAlive(page);
     if (!alive) {
       throw Object.assign(new Error("ART session expired"), { errorClass: "auth_failure" });
     }
-    const payloads = await collectPortalData(page);
+    const statementsBackfilled = db.getState(STATEMENTS_BACKFILLED_KEY) === "1";
+    const incremental = db.hasLedgerHistory() && statementsBackfilled;
+    const latestLedger = db.latestLedgerDate();
+    const fromDate =
+      incremental && latestLedger
+        ? laterDate(HISTORY_START, shiftIsoDate(latestLedger, -INCREMENTAL_OVERLAP_DAYS))
+        : HISTORY_START;
+    logInfo("collection started", {
+      mode: incremental ? "incremental" : "full",
+      fromDate,
+      statementsBackfilled,
+    });
+    const payloads = await collectPortalData(page, {
+      fromDate,
+      onProgress: reportProgress,
+    });
+    let statementError = "";
+    let statementRows: SourceTransaction[] = [];
+    if (!statementsBackfilled) {
+      try {
+        reportProgress("Downloading older statements");
+        statementRows = statementRowsBeforeHtmlWindow(
+          await collectStatementTransactions(page, options.extractPdfText),
+          payloads.transactions,
+        );
+        logInfo("statement backfill finished", { rows: statementRows.length });
+      } catch (error) {
+        statementError = safeStepError("statements", error);
+        logWarn("statement backfill failed", { error: statementError });
+      }
+    }
+    reportProgress("Writing local history");
     const capturedAt = new Date().toISOString();
     const snapshot = snapshotFromPayloads({
       capturedAt,
@@ -54,11 +102,13 @@ export async function collectAndStore(
     const previous = db.latestSnapshot();
     const classified = [
       ...payloads.transactions.map((txn) => classifyTransaction(txn, capturedAt)),
+      ...statementRows.map((txn) => classifyTransaction(txn, capturedAt)),
       ...classifySnapshotDelta(previous, snapshot),
     ];
     const unclassified = classified.filter((row) => ledgerTable(row.kind) === "unclassified");
     const ledgers = classified.filter((row) => ledgerTable(row.kind) !== "unclassified");
-    const partial = Boolean(payloads.transactionError);
+    const errors = [payloads.transactionError, statementError].filter(Boolean);
+    const partial = errors.length > 0;
     const run: RunLog = {
       id: runId(startedAt),
       startedAt,
@@ -67,14 +117,28 @@ export async function collectAndStore(
       snapshotCount: 1,
       ledgerCount: ledgers.length,
       errorClass: partial ? "collection_failure" : "",
-      errorMessage: partial ? payloads.transactionError : "",
+      errorMessage: partial ? errors.join("; ") : "",
       unclassified,
     };
     db.ingestCollection(snapshot, ledgers, run);
+    if (!statementsBackfilled && !statementError) {
+      db.setSyncState(STATEMENTS_BACKFILLED_KEY, "1");
+    }
     try {
       await refreshHeldUnitPrices(db, snapshot.holdings, capturedAt, options.fetchUnitPrices);
-    } catch {
-      // Snapshot and ledgers are already stored. The chart can use later unit-price history.
+    } catch (error) {
+      logWarn("unit price refresh failed", { error: safeMessage(error) });
+    }
+    logInfo("collection finished", {
+      outcome: run.outcome,
+      snapshotCount: run.snapshotCount,
+      ledgerCount: run.ledgerCount,
+      unclassified: unclassified.length,
+      durationMs: Date.now() - startedMs,
+      errorClass: run.errorClass,
+    });
+    if (run.errorMessage) {
+      logWarn("collection partial", { error: run.errorMessage });
     }
     return run;
   } catch (error) {
@@ -91,8 +155,33 @@ export async function collectAndStore(
       unclassified: [],
     };
     db.recordRun(run);
+    logError("collection failed", {
+      errorClass,
+      error: run.errorMessage,
+      durationMs: Date.now() - startedMs,
+    });
     throw Object.assign(new Error(safeMessage(error)), { errorClass });
   }
+}
+
+function fetchIncrementalUnitPrices(db: ArtmonDb, holdings: Holding[]): Promise<UnitPricePoint[]> {
+  return fetchHeldUnitPrices(holdings, undefined, (optionCode) => {
+    const latest = db.latestUnitPriceDate(optionCode);
+    return latest ? shiftIsoDate(latest, -INCREMENTAL_OVERLAP_DAYS) : "";
+  });
+}
+
+function statementRowsBeforeHtmlWindow(
+  statementRows: SourceTransaction[],
+  htmlRows: SourceTransaction[],
+): SourceTransaction[] {
+  const htmlDates = htmlRows.map((row) => row.date).filter(Boolean).sort();
+  const overlapFrom = htmlDates[0] && htmlDates[0] < transactionHtmlStart() ? htmlDates[0] : transactionHtmlStart();
+  return statementRows.filter((row) => row.date < overlapFrom);
+}
+
+function laterDate(left: string, right: string): string {
+  return left > right ? left : right;
 }
 
 function errorClassOf(error: unknown): string {
@@ -111,6 +200,11 @@ function safeMessage(error: unknown): string {
     return error.message;
   }
   return "Collection failed";
+}
+
+function safeStepError(step: string, error: unknown): string {
+  const message = error instanceof Error && error.message ? error.message : "failed";
+  return `${step}: ${message}`;
 }
 
 export function classifiedLedgers(rows: LedgerRow[]): LedgerRow[] {

@@ -3,6 +3,9 @@ import { dashboardReady, isKeepAliveSuccess } from "./art/client.js";
 import { KEEP_ALIVE_PATH, LEGACY_ORIGIN, LOGIN_URL, MEMBER_ORIGIN } from "./art/urls.js";
 import type { FetchInit, PortalPage } from "./art/page.js";
 import { appIconPath } from "./icon.js";
+import { logError, logInfo, logPathOnly } from "./log.js";
+
+const REQUEST_TIMEOUT_MS = 45000;
 
 export class ChromeSession implements PortalPage {
   private window: BrowserWindow | null = null;
@@ -107,7 +110,61 @@ export class ChromeSession implements PortalPage {
     }
   }
 
+  async fetchBytes(url: string): Promise<{ ok: boolean; bytes: Uint8Array }> {
+    const startedMs = Date.now();
+    try {
+      if (this.isOpen()) {
+        await this.waitUntilReady();
+      }
+      const response = await this.requireSession().fetch(url, {
+        method: "GET",
+        credentials: "include",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      logInfo("art download", {
+        path: logPathOnly(url),
+        ok: response.ok,
+        bytes: bytes.length,
+        durationMs: Date.now() - startedMs,
+      });
+      return { ok: response.ok, bytes };
+    } catch (error) {
+      logError("art download failed", {
+        path: logPathOnly(url),
+        error: error instanceof Error ? error.message : "failed",
+        durationMs: Date.now() - startedMs,
+      });
+      throw error;
+    }
+  }
+
   async fetch(url: string, init: FetchInit): Promise<{ ok: boolean; text: string }> {
+    const startedMs = Date.now();
+    try {
+      const result = await this.fetchWithoutLog(url, init);
+      const requestPath = logPathOnly(url);
+      if (!(result.ok && requestPath === KEEP_ALIVE_PATH)) {
+        logInfo("art request", {
+          method: init.method,
+          path: requestPath,
+          ok: result.ok,
+          durationMs: Date.now() - startedMs,
+        });
+      }
+      return result;
+    } catch (error) {
+      logError("art request failed", {
+        method: init.method,
+        path: logPathOnly(url),
+        error: error instanceof Error ? error.message : "failed",
+        durationMs: Date.now() - startedMs,
+      });
+      throw error;
+    }
+  }
+
+  private async fetchWithoutLog(url: string, init: FetchInit): Promise<{ ok: boolean; text: string }> {
     if (this.isOpen()) {
       await this.waitUntilReady();
       try {
@@ -171,6 +228,7 @@ export class ChromeSession implements PortalPage {
           headers: ${JSON.stringify(init.headers ?? {})},
           body: ${init.body === undefined ? "undefined" : JSON.stringify(init.body)},
           credentials: "include",
+          signal: AbortSignal.timeout(${REQUEST_TIMEOUT_MS}),
         });
         return JSON.stringify({ ok: response.ok, text: await response.text() });
       })()`,
@@ -185,6 +243,7 @@ export class ChromeSession implements PortalPage {
       headers: init.headers,
       body: init.body,
       credentials: "include",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     return { ok: response.ok, text: await response.text() };
   }
@@ -204,7 +263,7 @@ export class ChromeSession implements PortalPage {
 
   private async sessionReady(): Promise<boolean> {
     try {
-      const keepAlive = await this.fetch(`${MEMBER_ORIGIN}${KEEP_ALIVE_PATH}`, { method: "GET" });
+      const keepAlive = await this.fetchWithoutLog(`${MEMBER_ORIGIN}${KEEP_ALIVE_PATH}`, { method: "GET" });
       if (!(keepAlive.ok && isKeepAliveSuccess(keepAlive.text))) {
         return false;
       }

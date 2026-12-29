@@ -47,6 +47,8 @@ test("ingests the first collection", () => {
   const view = queryHistory(db, { fromDate: "2026-07-01", toDate: "2026-12-31" }, "signed_out", false, "");
   assert.equal(view.snapshot?.accountBalance, "100000");
   assert.equal(view.contributions.length, 1);
+  assert.equal(view.contributionCoverage?.fromDate, "2026-12-10");
+  assert.equal(view.lastRun?.ledgerCount, 1);
   db.close();
   fs.unlinkSync(file);
 });
@@ -84,9 +86,12 @@ test("ignores a duplicate ledger id", () => {
   db.ingestCollection({ ...snapshot, id: "snap:2", capturedAt: "2026-12-29T02:00:00Z" }, [contribution], {
     ...run,
     id: "run:2",
+    startedAt: "2026-12-29T02:00:00Z",
+    finishedAt: "2026-12-29T02:00:00Z",
   });
   const view = queryHistory(db, { fromDate: "2026-07-01", toDate: "2026-12-31" }, "signed_out", false, "");
   assert.equal(view.contributions.length, 1);
+  assert.equal(view.lastRun?.ledgerCount, 0);
   db.close();
   fs.unlinkSync(file);
 });
@@ -265,5 +270,60 @@ test("charts unit prices offset by stored CPI", () => {
   assert.equal(view.charts.cpiAdjustedUnitPrices[0]?.points[0]?.amount, "110");
   assert.equal(view.charts.cpiAdjustedUnitPrices[0]?.points[1]?.amount, "110");
   db.close();
+  fs.unlinkSync(file);
+});
+
+test("compensates implausible statement fees without rewriting the original rows", () => {
+  const { db, file } = tempDb();
+  const snapshot = snapshotFromPayloads({
+    capturedAt: "2026-12-29T01:00:00Z",
+    dashboard,
+    accounts: dashboard,
+    investment,
+    investmentDetails: {},
+  });
+  db.ingestCollection(
+    snapshot,
+    [
+      classifyTransaction(
+        {
+          date: "2025-06-30",
+          amount: "-125000",
+          typeCode: "SFEE",
+          description: "Administration fee",
+        },
+        snapshot.capturedAt,
+      ),
+      classifyTransaction(
+        {
+          date: "2025-06-30",
+          amount: "-20",
+          typeCode: "SINSPREM",
+          description: "Insurance premium",
+        },
+        snapshot.capturedAt,
+      ),
+    ],
+    {
+      id: "run:repair",
+      startedAt: snapshot.capturedAt,
+      finishedAt: snapshot.capturedAt,
+      outcome: "success",
+      snapshotCount: 1,
+      ledgerCount: 2,
+      errorClass: "",
+      errorMessage: "",
+      unclassified: [],
+    },
+  );
+  db.setSyncState("statements_backfilled", "1");
+  db.close();
+  const repaired = new ArtmonDb(file);
+  const fees = repaired.ledgerRows("fees", "2025-06-01", "2025-06-30");
+  assert.equal(fees.some((row) => row.amount === "-125000"), true);
+  assert.equal(fees.some((row) => row.id.startsWith("correction:") && row.amount === "125000"), true);
+  assert.equal(fees.filter((row) => row.description === "Insurance premium").length, 1);
+  assert.equal(repaired.getState("statements_backfilled"), "");
+  repaired.close();
   fs.unlinkSync(file);
 });

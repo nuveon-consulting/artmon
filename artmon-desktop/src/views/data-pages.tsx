@@ -4,6 +4,7 @@ import type {
   LedgerRow,
   LoginStep,
   PublicHistoryStatus,
+  RunLog,
   SeriesCoverage,
 } from "../../electron/types";
 import type { DataPage } from "@/nav";
@@ -207,10 +208,10 @@ function PublicHistoryPage({ status }: { status: PublicHistoryStatus }) {
       </CardHeader>
       <CardContent>
         <ul className="grid gap-2 text-sm">
-          <li>{coverageLine("Monthly CPI", status.cpiMonthly)}</li>
-          <li>{coverageLine("Quarterly CPI", status.cpiQuarterly)}</li>
-          <li>{coverageLine("Daily RBA cash rate", status.cashDaily)}</li>
-          <li>{coverageLine("Monthly RBA cash rate", status.cashMonthly)}</li>
+          <li>{coverageLine("Monthly CPI", status.cpiMonthly, "observations")}</li>
+          <li>{coverageLine("Quarterly CPI", status.cpiQuarterly, "observations")}</li>
+          <li>{coverageLine("Daily RBA cash rate", status.cashDaily, "observations")}</li>
+          <li>{coverageLine("Monthly RBA cash rate", status.cashMonthly, "observations")}</li>
         </ul>
       </CardContent>
     </Card>
@@ -230,7 +231,9 @@ function CollectionPage({
   onRefresh: () => void;
   onDownloadPublicHistory: () => void;
 }) {
-  const collectionError = view.collectionError || view.lastRun?.errorMessage || "";
+  const collecting = view.collecting;
+  const actionsDisabled = busy || collecting;
+  const collectionError = collecting ? "" : view.collectionError || view.lastRun?.errorMessage || "";
   return (
     <div className="grid gap-4">
       <Card>
@@ -255,18 +258,36 @@ function CollectionPage({
               </AlertDescription>
             </Alert>
           ) : null}
+          {collecting ? (
+            <Alert>
+              <AlertTitle>Collecting from ART</AlertTitle>
+              <AlertDescription>
+                {view.collectionProgress || "Collecting from ART"}. The first collection reads recent
+                transaction history and older statements, then writes them into the local database.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {!collecting && view.lastRun?.outcome === "success" ? (
+            <Alert>
+              <AlertTitle>Collection succeeded</AlertTitle>
+              <AlertDescription>
+                Finished at {formatTimestamp(view.lastRun.finishedAt)}. {coverageLine("Contributions", view.contributionCoverage)}.{" "}
+                {coverageLine("Fees", view.feeCoverage)}.
+              </AlertDescription>
+            </Alert>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             {sessionAction(view.loginStep, view.sessionActive) === "login" ? (
-              <Button disabled={busy} onClick={onOpenLogin}>
+              <Button disabled={actionsDisabled} onClick={onOpenLogin}>
                 Open ART login
               </Button>
             ) : null}
             {sessionAction(view.loginStep, view.sessionActive) === "refresh" ? (
-              <Button disabled={busy} onClick={onRefresh}>
-                Refresh from ART
+              <Button disabled={actionsDisabled} onClick={onRefresh}>
+                {collecting ? "Collecting from ART…" : "Refresh from ART"}
               </Button>
             ) : null}
-            <Button variant="outline" disabled={busy} onClick={onDownloadPublicHistory}>
+            <Button variant="outline" disabled={actionsDisabled} onClick={onDownloadPublicHistory}>
               Download CPI and RBA history
             </Button>
           </div>
@@ -288,18 +309,22 @@ function CollectionPage({
         <CardHeader>
           <CardTitle>Last collection</CardTitle>
           <CardDescription>
-            {view.lastRun
-              ? `${view.lastRun.outcome} at ${view.lastRun.finishedAt}`
-              : "No collection has been recorded yet."}
+            {collecting
+              ? "A collection is running now."
+              : view.lastRun
+                ? `${outcomeLabel(view.lastRun.outcome)} at ${formatTimestamp(view.lastRun.finishedAt)}`
+                : "No collection has been recorded yet."}
           </CardDescription>
         </CardHeader>
-        {view.lastRun ? (
-          <CardContent>
+        <CardContent className="grid gap-2">
+          {view.lastRun && !collecting ? (
             <p className="text-sm text-muted-foreground">
-              Snapshots written: {view.lastRun.snapshotCount}. Ledger rows written: {view.lastRun.ledgerCount}.
+              Snapshots written: {view.lastRun.snapshotCount}. New ledger rows stored: {view.lastRun.ledgerCount}.
             </p>
-          </CardContent>
-        ) : null}
+          ) : null}
+          <p className="text-sm text-muted-foreground">{coverageLine("Contributions", view.contributionCoverage)}</p>
+          <p className="text-sm text-muted-foreground">{coverageLine("Fees", view.feeCoverage)}</p>
+        </CardContent>
       </Card>
       {view.lastRun && view.lastRun.unclassified.length > 0 ? (
         <Card>
@@ -346,11 +371,38 @@ function formatLedgerDescription(row: LedgerRow): string {
   });
 }
 
-function coverageLine(label: string, coverage: SeriesCoverage | null): string {
+function coverageLine(label: string, coverage: SeriesCoverage | null, noun = "rows"): string {
   if (!coverage) {
-    return `${label}: not downloaded yet`;
+    return `${label}: none stored yet`;
   }
-  return `${label}: ${coverage.count} observations from ${coverage.fromDate} to ${coverage.toDate}`;
+  return `${label}: ${coverage.count} ${noun} from ${coverage.fromDate} to ${coverage.toDate}`;
+}
+
+function formatTimestamp(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleString();
+}
+
+function outcomeLabel(outcome: RunLog["outcome"]): string {
+  switch (outcome) {
+    case "success":
+      return "Succeeded";
+    case "partial_write":
+      return "Partial write";
+    case "auth_failure":
+      return "Sign-in failed";
+    case "collection_failure":
+      return "Failed";
+    case "upstream_change":
+      return "Portal response changed";
+    default: {
+      const exhaustive: never = outcome;
+      throw new Error(`Unhandled collection outcome: ${exhaustive}`);
+    }
+  }
 }
 
 function sessionLabel(view: HistoryView): string {

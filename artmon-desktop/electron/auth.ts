@@ -2,6 +2,7 @@ import { collectAndStore } from "./collect.js";
 import { ChromeSession } from "./chrome.js";
 import type { ArtmonDb } from "./db.js";
 import { runId } from "./identity.js";
+import { logError, logInfo } from "./log.js";
 import type { LoginResult, LoginStep } from "./types.js";
 
 export class AuthSession {
@@ -10,6 +11,9 @@ export class AuthSession {
   private sessionActive = false;
   private collectionError = "";
   private checking = false;
+  private collecting = false;
+  private collectionProgress = "";
+  private collectionTask: Promise<void> | null = null;
 
   constructor(private readonly db: ArtmonDb) {}
 
@@ -21,6 +25,14 @@ export class AuthSession {
     return this.sessionActive;
   }
 
+  isCollecting(): boolean {
+    return this.collecting;
+  }
+
+  collectionStatus(): string {
+    return this.collectionProgress;
+  }
+
   lastError(): string {
     return this.collectionError;
   }
@@ -30,33 +42,39 @@ export class AuthSession {
     try {
       await this.chrome.openLogin();
       this.step = "browser";
-      return { step: this.step, error: "", mfaModes: [] };
+      logInfo("login window opened");
+      return this.result("");
     } catch (error) {
       return this.fail(error);
     }
   }
 
   async check(): Promise<LoginResult> {
+    if (this.collecting) {
+      return this.result("");
+    }
     if (this.checking) {
-      return { step: this.step, error: this.collectionError, mfaModes: [] };
+      return this.result(this.collectionError);
     }
     if (this.step === "authenticated" && this.sessionActive && this.collectionError) {
       this.checking = true;
       try {
-        return await this.collectNow();
+        this.collecting = true;
+        void this.collectNow();
+        return this.result("");
       } finally {
         this.checking = false;
       }
     }
     if (this.step !== "browser") {
-      return { step: this.step, error: this.collectionError, mfaModes: [] };
+      return this.result(this.collectionError);
     }
     this.checking = true;
     try {
       const state = await this.chrome.loginState();
       switch (state) {
         case "waiting":
-          return { step: "browser", error: "", mfaModes: [] };
+          return this.result("");
         case "closed":
           return this.fail(new Error("ART login window was closed"));
         case "denied":
@@ -64,9 +82,12 @@ export class AuthSession {
         case "authenticated":
           this.sessionActive = true;
           this.step = "authenticated";
+          logInfo("login succeeded");
           await this.chrome.releaseWindow();
           await this.chrome.ensureCollectionWindow();
-          return this.collectNow();
+          this.collecting = true;
+          void this.collectNow();
+          return this.result("");
         default: {
           const exhaustive: never = state;
           throw new Error(`Unhandled login state: ${exhaustive}`);
@@ -82,24 +103,24 @@ export class AuthSession {
 
   private async collectNow(): Promise<LoginResult> {
     try {
-      const run = await collectAndStore(this.chrome.currentPage(), this.db);
-      this.collectionError = run.outcome === "success" ? "" : run.errorMessage;
-    } catch (error) {
-      this.collectionError = error instanceof Error ? error.message : "Collection failed";
-    } finally {
-      await this.chrome.releaseWindow();
+      await this.runCollection();
+    } catch {
+      // Collection failures stay on the signed-in session and surface as collectionError.
     }
-    return { step: this.step, error: this.collectionError, mfaModes: [] };
+    return this.result(this.collectionError);
   }
 
   async refresh(): Promise<void> {
     if (!this.sessionActive) {
       throw new Error("Sign in before refreshing");
     }
+    if (this.collectionTask) {
+      await this.collectionTask;
+      return;
+    }
     try {
       await this.chrome.ensureCollectionWindow();
-      const run = await collectAndStore(this.chrome.currentPage(), this.db);
-      this.collectionError = run.errorMessage;
+      await this.runCollection();
     } catch (error) {
       this.collectionError = error instanceof Error ? error.message : "Collection failed";
       if (this.collectionError.toLowerCase().includes("session") || this.collectionError.toLowerCase().includes("login")) {
@@ -108,8 +129,6 @@ export class AuthSession {
         await this.chrome.close().catch(() => undefined);
       }
       throw error;
-    } finally {
-      await this.chrome.releaseWindow();
     }
   }
 
@@ -119,10 +138,45 @@ export class AuthSession {
     await this.chrome.close();
   }
 
+  private async runCollection(): Promise<void> {
+    if (this.collectionTask) {
+      await this.collectionTask;
+      return;
+    }
+    this.collecting = true;
+    this.collectionError = "";
+    this.collectionProgress = "Collecting from ART";
+    this.collectionTask = this.collectAndRelease();
+    try {
+      await this.collectionTask;
+    } finally {
+      this.collectionTask = null;
+      this.collecting = false;
+      this.collectionProgress = "";
+    }
+  }
+
+  private async collectAndRelease(): Promise<void> {
+    try {
+      const run = await collectAndStore(this.chrome.currentPage(), this.db, {
+        onProgress: (message) => {
+          this.collectionProgress = message;
+        },
+      });
+      this.collectionError = run.outcome === "success" ? "" : run.errorMessage;
+    } catch (error) {
+      this.collectionError = error instanceof Error ? error.message : "Collection failed";
+      throw error;
+    } finally {
+      await this.chrome.releaseWindow();
+    }
+  }
+
   private async fail(error: unknown): Promise<LoginResult> {
     const message = error instanceof Error ? error.message : "Authentication failed";
     this.collectionError = message;
     this.sessionActive = false;
+    logError("login failed", { error: message });
     const now = new Date().toISOString();
     this.db.recordRun({
       id: runId(now),
@@ -137,6 +191,15 @@ export class AuthSession {
     });
     await this.chrome.close().catch(() => undefined);
     this.step = "signed_out";
-    return { step: this.step, error: message, mfaModes: [] };
+    return this.result(message);
+  }
+
+  private result(error: string): LoginResult {
+    return {
+      step: this.step,
+      error,
+      collecting: this.collecting,
+      mfaModes: [],
+    };
   }
 }

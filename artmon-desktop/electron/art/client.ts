@@ -15,6 +15,7 @@ import {
   financialYearWindow,
   financialYearsFrom,
   transactionDetailsRequest,
+  transactionHtmlStart,
 } from "./urls.js";
 import { memberNumberFromPayloads, parseJsonPayload, snapshotFromPayloads } from "./parse-json.js";
 import { parseTransactionHtml } from "./parse-html.js";
@@ -79,15 +80,27 @@ async function getInvestment(page: PortalPage): Promise<unknown> {
   }
 }
 
-export async function collectPortalData(page: PortalPage): Promise<CollectedPayloads> {
+export interface CollectPortalOptions {
+  fromDate?: string;
+  onProgress?: (message: string) => void;
+}
+
+export async function collectPortalData(
+  page: PortalPage,
+  options: CollectPortalOptions = {},
+): Promise<CollectedPayloads> {
+  options.onProgress?.("Reading the account snapshot");
   const snapshot = await collectSnapshotPayloads(page);
-  const contributions = await collectContributionSummaries(page);
+  const window = collectionWindow();
+  const fromDate = options.fromDate && options.fromDate > HISTORY_START ? options.fromDate : HISTORY_START;
+  const htmlFromDate = laterDate(fromDate, transactionHtmlStart());
+  options.onProgress?.("Reading contribution summaries");
+  const contributions = await collectContributionSummaries(page, fromDate);
 
   let transactionSummary: unknown = {};
   const transactions: SourceTransaction[] = [];
   let transactionError = "";
   try {
-    const window = collectionWindow();
     const parsedSnapshot = snapshotFromPayloads({
       capturedAt: new Date().toISOString(),
       dashboard: snapshot.dashboard,
@@ -105,7 +118,7 @@ export async function collectPortalData(page: PortalPage): Promise<CollectedPayl
       {
         memberNumber,
         accountCode: ACCOUNT_CODE,
-        startDate: window.fromDate,
+        startDate: htmlFromDate,
         endDate: toDate,
         channelCode: "SVM",
         transactionDisplayLevel: 1,
@@ -115,9 +128,10 @@ export async function collectPortalData(page: PortalPage): Promise<CollectedPayl
       "transaction summary",
     );
 
+    options.onProgress?.("Reading transaction history");
     for (const typeCode of TRANSACTION_TYPE_CODES) {
       try {
-        transactions.push(...(await collectTypeHistory(page, typeCode, window.fromDate, toDate)));
+        transactions.push(...(await collectTypeHistory(page, typeCode, htmlFromDate, toDate)));
       } catch (error) {
         transactionError = safeStepError(`transaction HTML ${typeCode}`, error);
       }
@@ -135,9 +149,9 @@ export async function collectPortalData(page: PortalPage): Promise<CollectedPayl
   };
 }
 
-async function collectContributionSummaries(page: PortalPage): Promise<unknown[]> {
+async function collectContributionSummaries(page: PortalPage, fromDate: string): Promise<unknown[]> {
   const summaries: unknown[] = [];
-  for (const financialYear of financialYearsFrom(HISTORY_START)) {
+  for (const financialYear of financialYearsFrom(fromDate)) {
     try {
       summaries.push(
         await getJson(
@@ -266,6 +280,10 @@ async function postText(page: PortalPage, url: string, body: string): Promise<st
 async function readCsrfToken(page: PortalPage): Promise<string> {
   await page.goto(`${MEMBER_ORIGIN}/`);
   return page.csrfToken();
+}
+
+function laterDate(left: string, right: string): string {
+  return left > right ? left : right;
 }
 
 function pathOnly(url: string): string {

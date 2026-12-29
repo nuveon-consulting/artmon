@@ -316,10 +316,15 @@
 
 .swatch-contrib,
 .chart-bar.swatch-contrib,
-.chart-line.swatch-contrib,
 .chart-hit.swatch-contrib {
   background: #276749;
   fill: #276749;
+  stroke: #276749;
+  color: #276749;
+}
+
+.chart-line.swatch-contrib {
+  fill: none;
   stroke: #276749;
   color: #276749;
 }
@@ -343,6 +348,30 @@
   fill: #1f4e79;
   opacity: 0.22;
   stroke: none;
+}
+
+.swatch-prior,
+.chart-line.swatch-prior,
+.chart-hit.swatch-prior {
+  background: #718096;
+  fill: none;
+  stroke: #718096;
+  color: #718096;
+}
+
+.chart-area.swatch-prior {
+  fill: #718096;
+  opacity: 0.2;
+  stroke: none;
+}
+
+.swatch-account,
+.chart-line.swatch-account,
+.chart-hit.swatch-account {
+  background: #744210;
+  fill: none;
+  stroke: #744210;
+  color: #744210;
 }
 
 .swatch-tax,
@@ -479,10 +508,15 @@
 
 .dark .swatch-contrib,
 .dark .chart-bar.swatch-contrib,
-.dark .chart-line.swatch-contrib,
 .dark .chart-hit.swatch-contrib {
   background: #9ae6b4;
   fill: #9ae6b4;
+  stroke: #9ae6b4;
+  color: #9ae6b4;
+}
+
+.dark .chart-line.swatch-contrib {
+  fill: none;
   stroke: #9ae6b4;
   color: #9ae6b4;
 }
@@ -506,6 +540,30 @@
   fill: #7eb6e8;
   opacity: 0.22;
   stroke: none;
+}
+
+.dark .swatch-prior,
+.dark .chart-line.swatch-prior,
+.dark .chart-hit.swatch-prior {
+  background: #a0aec0;
+  fill: none;
+  stroke: #a0aec0;
+  color: #a0aec0;
+}
+
+.dark .chart-area.swatch-prior {
+  fill: #a0aec0;
+  opacity: 0.22;
+  stroke: none;
+}
+
+.dark .swatch-account,
+.dark .chart-line.swatch-account,
+.dark .chart-hit.swatch-account {
+  background: #f6ad55;
+  fill: none;
+  stroke: #f6ad55;
+  color: #f6ad55;
 }
 
 .dark .swatch-tax,

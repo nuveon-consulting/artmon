@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import { ledgerTable } from "./classify.js";
+import { compareMoney, negateMoney } from "./money.js";
 import type {
   BalancePoint,
   CashIndexPoint,
@@ -363,6 +364,17 @@ export class ArtmonDb {
     tx();
   }
 
+  ledgerCoverage(table: "contributions" | "fees"): SeriesCoverage | null {
+    return coverage(
+      this.sqlite
+        .prepare(
+          `SELECT MIN(effective_date) AS from_date, MAX(effective_date) AS to_date, COUNT(*) AS count
+           FROM ${table}`,
+        )
+        .get() as CoverageRow | undefined,
+    );
+  }
+
   cpiCoverage(frequency: "monthly" | "quarterly"): SeriesCoverage | null {
     return coverage(
       this.sqlite
@@ -397,6 +409,48 @@ export class ArtmonDb {
       date: row.rate_date,
       indexValue: row.index_value,
     }));
+  }
+
+  getState(key: string): string {
+    const row = this.sqlite.prepare(`SELECT value FROM sync_state WHERE key = ?`).get(key) as
+      | { value: string }
+      | undefined;
+    return row?.value ?? "";
+  }
+
+  setSyncState(key: string, value: string): void {
+    this.setState(key, value);
+  }
+
+  hasLedgerHistory(): boolean {
+    const row = this.sqlite
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM contributions) +
+           (SELECT COUNT(*) FROM fees) AS count`,
+      )
+      .get() as { count: number };
+    return row.count > 0;
+  }
+
+  latestLedgerDate(): string {
+    const row = this.sqlite
+      .prepare(
+        `SELECT MAX(effective_date) AS latest FROM (
+           SELECT effective_date FROM contributions
+           UNION ALL
+           SELECT effective_date FROM fees
+         )`,
+      )
+      .get() as { latest: string | null };
+    return row.latest ?? "";
+  }
+
+  latestUnitPriceDate(optionCode: string): string {
+    const row = this.sqlite
+      .prepare(`SELECT MAX(price_date) AS latest FROM unit_price_history WHERE option_code = ?`)
+      .get(optionCode) as { latest: string | null };
+    return row.latest ?? "";
   }
 
   latestSnapshot(): Snapshot | null {
@@ -434,11 +488,15 @@ export class ArtmonDb {
       for (const holding of snapshot.holdings) {
         insertHolding.run({ snapshotId: snapshot.id, ...holding });
       }
+      let inserted = 0;
       for (const row of ledgers) {
-        this.insertLedger(row);
+        if (this.insertLedger(row)) {
+          inserted += 1;
+        }
       }
       insertRun.run({
         ...run,
+        ledgerCount: inserted,
         unclassifiedJson: JSON.stringify(run.unclassified),
       });
       if (run.outcome === "success") {
@@ -496,18 +554,19 @@ export class ArtmonDb {
     };
   }
 
-  private insertLedger(row: LedgerRow): void {
+  private insertLedger(row: LedgerRow): boolean {
     const table = ledgerTable(row.kind);
     if (table === "unclassified") {
-      return;
+      return false;
     }
-    this.sqlite
+    const result = this.sqlite
       .prepare(
         `INSERT OR IGNORE INTO ${table}
           (id, effective_date, posted_at, kind, subtype, amount, currency, option_name, description, raw_ref)
          VALUES (@id, @effectiveDate, @postedAt, @kind, @subtype, @amount, @currency, @optionName, @description, @rawRef)`,
       )
       .run(row);
+    return result.changes > 0;
   }
 
   private hydrateSnapshot(row: SnapshotRow): Snapshot {
@@ -540,7 +599,59 @@ export class ArtmonDb {
     if (!columns.some((column) => column.name === "error_message")) {
       this.sqlite.exec(`ALTER TABLE runs ADD COLUMN error_message TEXT NOT NULL DEFAULT ''`);
     }
+    this.repairMisparsedStatementRows();
   }
+
+  private repairMisparsedStatementRows(): void {
+    const postedAt = new Date().toISOString();
+    let corrected = 0;
+    for (const row of this.ledgerRows("fees", "2000-01-01", "2100-01-01")) {
+      if (row.id.startsWith("correction:") || !implausibleStatementFee(row)) {
+        continue;
+      }
+      if (this.insertLedger(correctionRow(row, postedAt))) {
+        corrected += 1;
+      }
+    }
+    for (const row of this.ledgerRows("contributions", "2000-01-01", "2100-01-01")) {
+      if (row.id.startsWith("correction:") || !misparsedStatementContribution(row)) {
+        continue;
+      }
+      if (this.insertLedger(correctionRow(row, postedAt))) {
+        corrected += 1;
+      }
+    }
+    if (corrected > 0) {
+      this.setState("statements_backfilled", "");
+    }
+  }
+}
+
+function implausibleStatementFee(row: LedgerRow): boolean {
+  if (row.description !== "Administration fee" && row.description !== "Insurance premium") {
+    return false;
+  }
+  const unsigned = row.amount.startsWith("-") ? row.amount.slice(1) : row.amount;
+  try {
+    return compareMoney(unsigned, "10000") > 0;
+  } catch {
+    return false;
+  }
+}
+
+function misparsedStatementContribution(row: LedgerRow): boolean {
+  return /lifecycle|balanced pool|compassionate grounds|contribution tax adjustment/i.test(row.description);
+}
+
+function correctionRow(row: LedgerRow, postedAt: string): LedgerRow {
+  return {
+    ...row,
+    id: `correction:${row.id}`,
+    postedAt,
+    amount: negateMoney(row.amount),
+    description: `Correction: ${row.description}`,
+    rawRef: row.id,
+  };
 }
 
 interface SnapshotRow {

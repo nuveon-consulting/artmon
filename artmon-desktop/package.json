@@ -20,7 +20,8 @@
     "node": ">=22"
   },
   "dependencies": {
-    "better-sqlite3": "^13.2.0"
+    "better-sqlite3": "^13.2.0",
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.1",

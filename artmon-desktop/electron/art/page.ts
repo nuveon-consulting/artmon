@@ -6,6 +6,7 @@ export interface FetchInit {
 
 export interface PortalPage {
   fetch(url: string, init: FetchInit): Promise<{ ok: boolean; text: string }>;
+  fetchBytes(url: string): Promise<{ ok: boolean; bytes: Uint8Array }>;
   goto(url: string): Promise<void>;
   csrfToken(): Promise<string>;
 }

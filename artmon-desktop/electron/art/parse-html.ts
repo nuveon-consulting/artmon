@@ -1,6 +1,43 @@
 import { normalizeMoney } from "../money.js";
 import type { SourceTransaction } from "../types.js";
 
+export interface StatementDocument {
+  issuedDate: string;
+  description: string;
+  fileType: string;
+  documentId: string;
+}
+
+export function parseStatementsHtml(html: string): StatementDocument[] {
+  const rows: StatementDocument[] = [];
+  const tableMatch = html.match(/<table[\s\S]*?<\/table>/i);
+  if (!tableMatch) {
+    return rows;
+  }
+  const bodyRows = [...tableMatch[0].matchAll(/<tr[\s\S]*?<\/tr>/gi)].map((match) => match[0]);
+  for (const rowHtml of bodyRows) {
+    const cells = [...rowHtml.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((match) =>
+      stripTags(match[1]),
+    );
+    if (cells.length < 3 || /^date issued$/i.test(cells[0])) {
+      continue;
+    }
+    const href = rowHtml.match(/Document\/Download\?documentId=([^&"']+)/i);
+    const documentId = href?.[1] ?? "";
+    const issuedDate = parseAuDate(cells[0]);
+    if (!documentId || !issuedDate || !cells[1]) {
+      continue;
+    }
+    rows.push({
+      issuedDate,
+      description: cells[1],
+      fileType: cells[2],
+      documentId,
+    });
+  }
+  return rows;
+}
+
 export function parseTransactionHtml(html: string, typeCode: string): SourceTransaction[] {
   const rows: SourceTransaction[] = [];
   const tableMatch = html.match(/<table[\s\S]*?<\/table>/i);

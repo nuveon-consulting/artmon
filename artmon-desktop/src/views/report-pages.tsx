@@ -62,7 +62,7 @@ function reportDescription(page: ReportPage): string {
     case "movements":
       return "Account fees, contributions, and contributions tax as separate series.";
     case "contribution-earnings":
-      return "Cumulative contributions stacked with the investment earnings on those contributions.";
+      return "Earnings, contributions, and prior value stacked back from the current account balance.";
     default: {
       const exhaustive: never = page;
       throw new Error(`Unhandled report page: ${exhaustive}`);

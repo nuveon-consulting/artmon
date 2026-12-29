@@ -53,3 +53,34 @@ test("fetches held option unit prices from fixture pages", async () => {
   assert.equal(points[0].date, "2026-12-21");
   assert.equal(points[2].unitPrice, "101");
 });
+
+test("fetches only unit prices from the requested start date", async () => {
+  const requested: string[] = [];
+  await fetchHeldUnitPrices(
+    [
+      {
+        optionCode: "BAL",
+        optionName: "Balanced",
+        units: "1000",
+        unitPrice: "101",
+        value: "101000",
+        allocation: "100",
+        unitPriceDate: "2026-12-23",
+      },
+    ],
+    async (url) => {
+      requested.push(url);
+      if (url.includes("/investment/unit-price/fund/effective-dates")) {
+        return { ok: true, text: JSON.stringify(dates) };
+      }
+      if (url.includes("/investment/unit-price/history")) {
+        return { ok: true, text: JSON.stringify(history) };
+      }
+      throw new Error(`Unexpected fixture URL ${new URL(url).pathname}`);
+    },
+    () => "2026-12-22",
+  );
+  const historyUrl = requested.find((url) => url.includes("/investment/unit-price/history"));
+  assert.ok(historyUrl);
+  assert.match(historyUrl, /fromDate=2026-12-22/);
+});

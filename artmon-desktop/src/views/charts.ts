@@ -93,21 +93,25 @@ function renderContributionEarningsChart(charts: HistoryCharts): string {
   const contributions = charts.contributionEarnings.contributions;
   const total = charts.contributionEarnings.total;
   const earnings = charts.contributionEarnings.earnings;
+  const stackedPoints = charts.contributionEarnings.stacked;
+  const priorPoints = charts.contributionEarnings.prior;
   const note =
-    "Each contribution and contributions-tax amount is converted to units at the unit price on that date. The lower line is the cumulative net contribution. The upper line adds the investment earnings on those units. Fees stay out of this chart.";
-  if (contributions.length === 0 || total.length === 0) {
+    "All stored contributions and investment earnings are aggregated, then subtracted backwards from the current account value. The stack is earnings at the top, then contributions, then a muted area for prior value from before the stored history.";
+  if (total.length === 0) {
     return `
       <figure class="chart" id="contribution-earnings-chart">
         <figcaption>Earnings from contributions</figcaption>
         <p class="chart-note">${escapeHtml(note)}</p>
-        <p class="chart-empty">Contribution earnings need stored contributions and daily unit prices.</p>
+        <p class="chart-empty">Contribution earnings need a stored snapshot, holdings, and daily unit prices.</p>
       </figure>
     `;
   }
-  const dates = contributions.map((point) => point.date);
-  const stacked = total.map((point) => point.amount);
-  const base = contributions.map((point) => point.amount);
-  const amounts = [...stacked, ...base, "0"];
+  const dates = total.map((point) => point.date);
+  const account = total.map((point) => point.amount);
+  const earned = earnings.map((point) => point.amount);
+  const stacked = stackedPoints.map((point) => point.amount);
+  const prior = priorPoints.map((point) => point.amount);
+  const amounts = [...account, ...stacked, ...earned, ...prior, "0"];
   const rawMin = plotNumber(minString(amounts));
   const rawMax = plotNumber(maxString(amounts));
   const pad = rawMax === rawMin ? Math.max(Math.abs(rawMax) * 0.05, 1) : Math.max((rawMax - rawMin) * 0.08, 1);
@@ -137,22 +141,26 @@ function renderContributionEarningsChart(charts: HistoryCharts): string {
       `;
     })
     .join("");
-  const contributionArea = stackedAreaPath(dates, dates.map(() => "0"), base, xFor, yFor);
-  const earningsArea = stackedAreaPath(dates, base, stacked, xFor, yFor);
-  const contributionLine = linePath(dates, base, xFor, yFor);
-  const totalLine = linePath(dates, stacked, xFor, yFor);
+  const priorArea = stackedAreaPath(dates, dates.map(() => "0"), prior, xFor, yFor);
+  const contributionArea = stackedAreaPath(dates, prior, stacked, xFor, yFor);
+  const earningsArea = stackedAreaPath(dates, stacked, account, xFor, yFor);
+  const priorLine = linePath(dates, prior, xFor, yFor);
+  const stackedLine = linePath(dates, stacked, xFor, yFor);
+  const earningsLine = linePath(dates, account, xFor, yFor);
   const hits = total
     .map((point, index) => {
       const contribution = contributions[index];
-      const earned = earnings[index];
+      const earning = earnings[index];
+      const prior = priorPoints[index];
       const label = formatAudMentions(
         [
+          `Earnings: ${earning?.amount ?? "0"} AUD`,
           `Contributions: ${contribution?.amount ?? "0"} AUD`,
-          `Earnings: ${earned?.amount ?? "0"} AUD`,
-          `Total: ${point.amount} AUD`,
+          `Prior value: ${prior?.amount ?? "0"} AUD`,
+          `Account value: ${point.amount} AUD`,
         ].join("\n"),
       );
-      return `<circle class="chart-hit swatch-contrib" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(label)}" cx="${xFor(point.date)}" cy="${yFor(point.amount)}" r="4"></circle>`;
+      return `<circle class="chart-hit swatch-earn" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(label)}" cx="${xFor(point.date)}" cy="${yFor(point.amount)}" r="4"></circle>`;
     })
     .join("");
   return `
@@ -160,17 +168,20 @@ function renderContributionEarningsChart(charts: HistoryCharts): string {
       <figcaption>Earnings from contributions</figcaption>
       <p class="chart-note">${escapeHtml(note)}</p>
       <div class="chart-legend">
-        <span class="chart-legend-item"><i class="swatch-contrib"></i>Contributions</span>
         <span class="chart-legend-item"><i class="swatch-earn"></i>Earnings</span>
+        <span class="chart-legend-item"><i class="swatch-contrib"></i>Contributions</span>
+        <span class="chart-legend-item"><i class="swatch-prior"></i>Prior value</span>
       </div>
       <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Earnings from contributions">
         ${grid}
         <line class="chart-axis" x1="${padBox.left}" y1="${padBox.top}" x2="${padBox.left}" y2="${height - padBox.bottom}"></line>
         <line class="chart-zero" x1="${padBox.left}" y1="${zeroY}" x2="${width - padBox.right}" y2="${zeroY}"></line>
+        <path class="chart-area swatch-prior" d="${priorArea}"></path>
         <path class="chart-area swatch-contrib" d="${contributionArea}"></path>
         <path class="chart-area swatch-earn" d="${earningsArea}"></path>
-        <path class="chart-line swatch-contrib" d="${contributionLine}" fill="none" stroke-width="2"></path>
-        <path class="chart-line swatch-earn" d="${totalLine}" fill="none" stroke-width="2"></path>
+        <path class="chart-line swatch-prior" d="${priorLine}" fill="none" stroke-width="2"></path>
+        <path class="chart-line swatch-contrib" d="${stackedLine}" fill="none" stroke-width="2"></path>
+        <path class="chart-line swatch-earn" d="${earningsLine}" fill="none" stroke-width="2"></path>
         ${hits}
         ${monthAxisLabels(dates, xFor, height - 14)}
       </svg>

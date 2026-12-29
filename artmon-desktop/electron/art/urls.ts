@@ -38,6 +38,11 @@ export const TRANSACTION_TYPE_CODES = [
 ] as const;
 
 export const TRANSACTION_DETAILS_PATH = "/MemberOnline/MemberPortal/Account/TransactionDetails";
+export const STATEMENTS_PATH = "/MemberOnline/MemberPortal/Member/Statements";
+export const DOCUMENT_DOWNLOAD_PATH = "/MemberOnline/MemberPortal/Document/Download";
+export const STATEMENT_PAGE_SIZE = 100;
+export const INCREMENTAL_OVERLAP_DAYS = 45;
+export const STATEMENTS_BACKFILLED_KEY = "statements_backfilled";
 
 export function transactionDetailsRequest(input: {
   fromDate: string;
@@ -80,6 +85,39 @@ export const HISTORY_START = "2000-01-01";
 
 export function collectionWindow(today = new Date()): { fromDate: string; toDate: string } {
   return { fromDate: HISTORY_START, toDate: today.toISOString().slice(0, 10) };
+}
+
+export function transactionHtmlStart(today = new Date()): string {
+  const current = currentFinancialYear(today);
+  const startYear = Number(current.slice(0, 4));
+  return `${startYear - 1}-07-01`;
+}
+
+export function statementsListUrl(page = 1): string {
+  const params = new URLSearchParams({
+    ItemsPerPage: String(STATEMENT_PAGE_SIZE),
+    Page: String(page),
+    OnlineDocumentTypeFilter: "Statement",
+    accountCode: ACCOUNT_CODE,
+  });
+  return `${LEGACY_ORIGIN}${STATEMENTS_PATH}?${params.toString()}`;
+}
+
+export function documentDownloadUrl(documentId: string): string {
+  const params = new URLSearchParams({
+    documentId,
+    isCdmsDocument: "True",
+  });
+  return `${LEGACY_ORIGIN}${DOCUMENT_DOWNLOAD_PATH}?${params.toString()}`;
+}
+
+export function shiftIsoDate(isoDate: string, days: number): string {
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) {
+    return isoDate;
+  }
+  const shifted = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days));
+  return shifted.toISOString().slice(0, 10);
 }
 
 export function financialYearsFrom(startDate: string, today = new Date()): string[] {
