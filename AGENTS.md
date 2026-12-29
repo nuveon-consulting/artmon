@@ -14,7 +14,7 @@ There is one program:
 
 Read `README.md` before changing behaviour. The README is the product description; this file is the implementation contract. Discovered Member Online APIs and authentication are recorded in [`docs/art-member-portal.md`](docs/art-member-portal.md). The contributions ledger is recorded in [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md).
 
-This repository may still be documentation-only. When scaffolding, follow the layout in `README.md`. Local tool setup is `./scripts/setup-dev.sh`, which prefers Homebrew for Node.js, npm, and TypeScript.
+This repository may still be documentation-only. When scaffolding, follow the layout in `README.md`. Local tool setup is `./scripts/setup-dev.sh`, which prefers Homebrew for Node.js, npm, TypeScript, and GitVersion. The **Debug artmon** profile runs GitVersion and stamps `artmon-desktop/package.json` before launching Electron.
 
 ## Non-negotiables
 

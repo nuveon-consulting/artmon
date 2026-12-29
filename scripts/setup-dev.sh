@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install and verify the local artmon-desktop development tools.
-# Prefers Homebrew for Node.js, npm, and TypeScript.
+# Prefers Homebrew for Node.js, npm, TypeScript, and GitVersion.
 # Electron is installed with npm: the Homebrew electron cask is disabled
 # because it does not pass the macOS Gatekeeper check.
 # ART login uses an Electron window.
@@ -74,14 +74,16 @@ verify() {
   require_cmd node
   require_cmd npm
   require_cmd tsc
+  require_cmd gitversion
   require_cmd electron
 
   log
   log "Local development tools:"
-  log "  node      $(node --version)"
-  log "  npm       $(npm --version)"
-  log "  tsc       $(tsc --version)"
-  log "  electron  $(electron --version)"
+  log "  node        $(node --version)"
+  log "  npm         $(npm --version)"
+  log "  tsc         $(tsc --version)"
+  log "  gitversion  $(gitversion --version)"
+  log "  electron    $(electron --version)"
 }
 
 main() {
@@ -90,10 +92,12 @@ main() {
 
   brew_install_formula node
   brew_install_formula typescript
+  brew_install_formula gitversion
 
   require_cmd node
   require_cmd npm
   require_cmd tsc
+  require_cmd gitversion
 
   install_electron
   verify

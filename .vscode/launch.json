@@ -1,0 +1,22 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug artmon",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/artmon-desktop",
+      "runtimeExecutable": "${workspaceFolder}/artmon-desktop/node_modules/.bin/electron",
+      "windows": {
+        "runtimeExecutable": "${workspaceFolder}/artmon-desktop/node_modules/.bin/electron.cmd"
+      },
+      "runtimeArgs": ["--inspect=5858"],
+      "args": ["."],
+      "outputCapture": "std",
+      "sourceMaps": true,
+      "outFiles": ["${workspaceFolder}/artmon-desktop/dist/**/*.js"],
+      "preLaunchTask": "Prepare artmon debug",
+      "console": "integratedTerminal"
+    }
+  ]
+}

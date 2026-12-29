@@ -1,0 +1,29 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Apply GitVersion",
+      "type": "shell",
+      "command": "node scripts/apply-gitversion.js",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Build artmon",
+      "type": "shell",
+      "command": "npm run prestart && npm run build",
+      "options": {
+        "cwd": "${workspaceFolder}/artmon-desktop"
+      },
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "Prepare artmon debug",
+      "dependsOrder": "sequence",
+      "dependsOn": ["Apply GitVersion", "Build artmon"],
+      "problemMatcher": []
+    }
+  ]
+}

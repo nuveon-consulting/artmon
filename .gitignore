@@ -50,6 +50,8 @@ artmon-desktop/build/update-feed.json
 .DS_Store
 Thumbs.db
 .idea/
-.vscode/
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
 *.swp
 *~
