@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { ExportFormat, ExportResult, HistoryQuery, HistoryView, UpdateStatus } from "../electron/types";
 import { AppSidebar } from "@/components/app-sidebar";
+import { ArtmonMark } from "@/components/artmon-mark";
+import { LoadingScreen } from "@/components/loading-screen";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UpdateBanner } from "@/components/update-banner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -174,21 +176,22 @@ export function App() {
 
   if (bootError) {
     return (
-      <main className="p-6">
-        <Alert variant="destructive">
-          <AlertTitle>artmon could not start</AlertTitle>
-          <AlertDescription>{bootError}</AlertDescription>
-        </Alert>
+      <main className="flex min-h-svh flex-col items-center justify-center bg-background px-6">
+        <div className="flex w-full max-w-md flex-col items-center text-center">
+          <ArtmonMark className="size-20 rounded-[22%] shadow-lg" />
+          <h1 className="mt-5 text-2xl font-medium tracking-tight">artmon</h1>
+          <p className="mt-1 text-xs text-muted-foreground">{window.artmon.appVersion()}</p>
+          <Alert variant="destructive" className="mt-8 text-left">
+            <AlertTitle>artmon could not start</AlertTitle>
+            <AlertDescription>{bootError}</AlertDescription>
+          </Alert>
+        </div>
       </main>
     );
   }
 
   if (!view) {
-    return (
-      <main className="flex min-h-svh items-center justify-center text-sm text-muted-foreground">
-        Opening local history…
-      </main>
-    );
+    return <LoadingScreen />;
   }
 
   return (

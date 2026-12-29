@@ -15,6 +15,26 @@ function applyResolvedTheme(resolved: ThemeState["resolved"]): void {
   document.documentElement.style.colorScheme = resolved;
 }
 
+function applyAppVersion(version: string): void {
+  const writeVersion = (): boolean => {
+    const node = document.querySelector(".artmon-boot-version");
+    if (!node) {
+      return false;
+    }
+    node.textContent = version;
+    return true;
+  };
+  if (writeVersion()) {
+    return;
+  }
+  const observer = new MutationObserver(() => {
+    if (writeVersion()) {
+      observer.disconnect();
+    }
+  });
+  observer.observe(document, { childList: true, subtree: true });
+}
+
 function whenDocumentElement(callback: () => void): void {
   if (document.documentElement) {
     callback();
@@ -30,8 +50,10 @@ function whenDocumentElement(callback: () => void): void {
 }
 
 const initialTheme = ipcRenderer.sendSync("artmon:theme-state-sync") as ThemeState;
+const appVersion = ipcRenderer.sendSync("artmon:app-version-sync") as string;
 whenDocumentElement(() => {
   applyResolvedTheme(initialTheme.resolved);
+  applyAppVersion(appVersion);
 });
 
 contextBridge.exposeInMainWorld("artmon", {
@@ -56,6 +78,7 @@ contextBridge.exposeInMainWorld("artmon", {
       ipcRenderer.removeListener("artmon:update-changed", wrapped);
     };
   },
+  appVersion: (): string => appVersion,
   themeState: (): Promise<ThemeState> => ipcRenderer.invoke("artmon:theme-state"),
   setTheme: (preference: ThemePreference): Promise<ThemeState> => ipcRenderer.invoke("artmon:set-theme", preference),
   onThemeChanged: (listener: (state: ThemeState) => void): (() => void) => {

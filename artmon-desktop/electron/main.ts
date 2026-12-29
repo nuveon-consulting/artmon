@@ -303,6 +303,9 @@ function registerIpc(): void {
   ipcMain.on("artmon:theme-state-sync", (event) => {
     event.returnValue = currentThemeState();
   });
+  ipcMain.on("artmon:app-version-sync", (event) => {
+    event.returnValue = app.getVersion();
+  });
   ipcMain.handle("artmon:set-theme", async (_event, preference: unknown) => {
     if (!isThemePreference(preference)) {
       throw new Error("Theme preference must be system, light, or dark");

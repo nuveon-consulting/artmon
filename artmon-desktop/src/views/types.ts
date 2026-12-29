@@ -23,6 +23,7 @@ export interface ArtmonBridge {
   dismissUpdate: () => Promise<UpdateStatus>;
   openReleases: () => Promise<void>;
   onUpdateChanged: (listener: (status: UpdateStatus) => void) => () => void;
+  appVersion: () => string;
   themeState: () => Promise<ThemeState>;
   setTheme: (preference: ThemePreference) => Promise<ThemeState>;
   onThemeChanged: (listener: (state: ThemeState) => void) => () => void;

@@ -133,6 +133,26 @@
     }
 }
 
+.artmon-loading-bar {
+  animation: artmon-loading-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes artmon-loading-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .artmon-loading-bar {
+    animation: none;
+    width: 100%;
+  }
+}
+
 .charts {
   display: grid;
   gap: 16px;
