@@ -12,9 +12,9 @@
     "pretest": "npm rebuild better-sqlite3",
     "test": "tsc -p tsconfig.test.json && node scripts/copy-fixtures.js && node --test dist-test/tests/*.test.js",
     "rebuild": "npx @electron/rebuild -f -w better-sqlite3",
-    "pack": "npm run build && node scripts/write-update-feed.js && electron-builder --publish never",
-    "pack:mac": "npm run build && node scripts/write-update-feed.js && electron-builder --mac --arm64 --publish never",
-    "pack:win": "npm run build && node scripts/write-update-feed.js && electron-builder --win --x64 --publish never"
+    "pack": "node scripts/pack.js",
+    "pack:mac": "node scripts/pack.js --mac --arm64",
+    "pack:win": "node scripts/pack.js --win --x64"
   },
   "engines": {
     "node": ">=22"

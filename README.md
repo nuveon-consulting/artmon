@@ -174,6 +174,7 @@ artmon/
     build.yml                  # macOS Apple Silicon and Windows Electron builds
   scripts/
     setup-dev.sh               # Homebrew-first local tool setup
+    apply-gitversion.js        # Stamp the packaged app version from GitVersion
   .vscode/
     launch.json                # Debug artmon profile
     tasks.json                 # Build task for debug
@@ -224,7 +225,7 @@ ART URLs and payload shapes stay in `electron/art/`. The renderer talks to the m
 | Homebrew | Preferred installer for local development tools |
 | Node.js + npm | Electron shell and TypeScript build |
 | TypeScript | Compile the desktop app |
-| GitVersion | Determine the packaged app version from git history and tags in the release pipeline |
+| GitVersion | Determine the packaged app version from git history and tags |
 | Electron | Desktop application runtime and ART login window |
 | SQLite | Embedded in artmon-desktop; no separate server |
 | ART Member Online access | Account owner signs in through the desktop app |
@@ -235,7 +236,7 @@ Install and verify the local tools with:
 ./scripts/setup-dev.sh
 ```
 
-The script prefers Homebrew for Node.js, npm, TypeScript, and GitVersion. GitVersion is used by the release pipeline to stamp packaged versions. Electron is installed with npm, because the Homebrew `electron` cask is disabled by Gatekeeper. When `artmon-desktop/package.json` exists, the script runs `npm install` in that directory so Electron is a project dependency. ART login uses an Electron window.
+The script prefers Homebrew for Node.js, npm, TypeScript, and GitVersion. GitVersion stamps packaged versions into `artmon-desktop/package.json` before electron-builder runs. Electron is installed with npm, because the Homebrew `electron` cask is disabled by Gatekeeper. When `artmon-desktop/package.json` exists, the script runs `npm install` in that directory so Electron is a project dependency. ART login uses an Electron window.
 
 ## Local development
 
@@ -245,7 +246,7 @@ cd artmon-desktop
 npm start
 ```
 
-Use the **Debug artmon** run profile to launch a local debug session. That profile builds the app and starts Electron. The committed `artmon-desktop/package.json` keeps a placeholder version; the release pipeline stamps the GitVersion into the packaged app.
+Use the **Debug artmon** run profile to launch a local debug session. That profile builds the app and starts Electron. The committed `artmon-desktop/package.json` keeps a placeholder version. Packaged builds, including local `npm run pack:mac` and `npm run pack:win`, stamp the GitVersion into `package.json` before packaging.
 
 Each launch opens the local SQLite database and presents stored history. After the owner completes interactive ART login, the app collects from the portal and updates SQLite.
 
@@ -262,7 +263,7 @@ The workflow runs on pushes to `master` and `main`, and on pull requests, when a
 
 A packaged app checks that stamped GitHub Release URL on launch and every six hours. When a newer version is published, artmon shows an update notification. **Update now** downloads the matching package, checks the release `SHA256SUMS` file, and installs it: the macOS `.dmg` replaces the running `.app`, and a Windows install runs the newer `.exe`. The app then restarts. Unpackaged `npm start` builds do not check for updates. Successful `master` and `main` releases publish `SHA256SUMS` with the install packages.
 
-Local packaging uses the same electron-builder configuration:
+Local packaging uses the same electron-builder configuration. `npm run pack:mac` and `npm run pack:win` run GitVersion first and write that SemVer into `artmon-desktop/package.json` so the packaged app reports the same version as the artifact name:
 
 ```bash
 cd artmon-desktop
