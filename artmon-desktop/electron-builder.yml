@@ -29,16 +29,10 @@ mac:
     - target: dmg
       arch:
         - arm64
-    - target: zip
-      arch:
-        - arm64
 win:
   icon: build/icon.ico
   target:
     - target: nsis
-      arch:
-        - x64
-    - target: zip
       arch:
         - x64
 nsis:

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
@@ -99,23 +98,20 @@ test("reads the latest version from the GitHub release tag URL", () => {
 
 test("parses SHA256SUMS and selects the packaged update asset", () => {
   const sums = parseSha256Sums(checksums);
-  assert.equal(sums.get("artmon-0.2.0-3-mac-arm64.zip"), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  assert.equal(sums.get("artmon-0.2.0-3-mac-arm64.dmg"), "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
   assert.equal(
     selectUpdateAsset("0.2.0-3", "darwin", "arm64", "/Applications/artmon.app/Contents/MacOS/artmon").name,
-    "artmon-0.2.0-3-mac-arm64.zip",
+    "artmon-0.2.0-3-mac-arm64.dmg",
   );
   assert.equal(
     updateAssetName("0.2.0-3", "win32", "x64", path.join("C:", "artmon", "artmon.exe")),
-    "artmon-0.2.0-3-win-x64.zip",
+    "artmon-0.2.0-3-win-x64.exe",
   );
-  const installDir = fs.mkdtempSync(path.join(os.tmpdir(), "artmon-nsis-"));
-  fs.writeFileSync(path.join(installDir, "Uninstall artmon.exe"), "");
-  assert.equal(updateAssetName("0.2.0-3", "win32", "x64", path.join(installDir, "artmon.exe")), "artmon-0.2.0-3-win-x64.exe");
 });
 
 test("rejects download URLs that are not artmon GitHub release assets", () => {
-  assert.equal(isAllowedDownloadUrl(releaseDownloadUrl("0.2.0-3", "artmon-0.2.0-3-mac-arm64.zip")), true);
-  assert.equal(isAllowedDownloadUrl("https://example.invalid/artmon.zip"), false);
+  assert.equal(isAllowedDownloadUrl(releaseDownloadUrl("0.2.0-3", "artmon-0.2.0-3-mac-arm64.dmg")), true);
+  assert.equal(isAllowedDownloadUrl("https://example.invalid/artmon.dmg"), false);
   assert.throws(() => parseSha256Sums("not-a-checksum"), /SHA256SUMS/);
 });
 
@@ -128,9 +124,9 @@ test("finds a newer release from fixture pages without calling GitHub", async ()
     fixtureFetch,
   );
   assert.equal(target?.version, "0.2.0-3");
-  assert.equal(target?.asset.name, "artmon-0.2.0-3-mac-arm64.zip");
+  assert.equal(target?.asset.name, "artmon-0.2.0-3-mac-arm64.dmg");
   const sums = await fetchSha256Sums("0.2.0-3", fixtureFetch);
-  assert.equal(sums.get("artmon-0.2.0-3-mac-arm64.zip"), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  assert.equal(sums.get("artmon-0.2.0-3-mac-arm64.dmg"), "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
 });
 
 test("returns no update when the installed version is current", async () => {

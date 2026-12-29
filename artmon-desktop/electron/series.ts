@@ -3,8 +3,10 @@ import type {
   BalancePoint,
   CashIndexPoint,
   ChartPoint,
+  ContributionEarningsChart,
   CpiPoint,
   HistoryCharts,
+  HistoryQuery,
   LedgerRow,
   NamedChartSeries,
   Snapshot,
@@ -206,7 +208,171 @@ export function historyCharts(
     fees: dailyTotals(fees),
     contributions: dailyTotals(contributions.filter((row) => row.kind === "contribution")),
     tax: dailyTotals(contributions.filter((row) => row.kind === "tax")),
+    contributionEarnings: emptyContributionEarnings(),
   };
+}
+
+export function emptyContributionEarnings(): ContributionEarningsChart {
+  return { contributions: [], earnings: [], total: [] };
+}
+
+export function contributionEarningsSeries(
+  rows: LedgerRow[],
+  unitPrices: UnitPricePoint[],
+  snapshot: Snapshot | null,
+  range: HistoryQuery,
+): ContributionEarningsChart {
+  const prices = weightedUnitPrices(unitPrices, snapshot);
+  if (prices.length === 0) {
+    return emptyContributionEarnings();
+  }
+  const events = rows
+    .filter((row) => row.kind === "contribution" || row.kind === "tax")
+    .slice()
+    .sort((left, right) => left.effectiveDate.localeCompare(right.effectiveDate) || left.id.localeCompare(right.id));
+  if (events.length === 0) {
+    return emptyContributionEarnings();
+  }
+  const contributions: ChartPoint[] = [];
+  const earnings: ChartPoint[] = [];
+  const total: ChartPoint[] = [];
+  let units = "0";
+  let net = "0";
+  let eventIndex = 0;
+  let applied = false;
+  for (const price of prices) {
+    while (eventIndex < events.length && events[eventIndex].effectiveDate <= price.date) {
+      const event = events[eventIndex];
+      const eventPrice = priceOnOrBefore(prices, event.effectiveDate) ?? price;
+      if (eventPrice.amount !== "0") {
+        units = addMoney(units, divideMoney(event.amount, eventPrice.amount, 8));
+        net = addMoney(net, event.amount);
+        applied = true;
+      }
+      eventIndex += 1;
+    }
+    if (!applied || price.date < range.fromDate || price.date > range.toDate) {
+      continue;
+    }
+    const contributionAmount = cents(net);
+    const totalAmount = cents(multiplyMoney(units, price.amount));
+    const earned = subtractMoney(totalAmount, contributionAmount);
+    contributions.push({
+      date: price.date,
+      amount: contributionAmount,
+      hover: `Contributions: ${contributionAmount} AUD`,
+    });
+    earnings.push({
+      date: price.date,
+      amount: earned,
+      hover: `Earnings: ${earned} AUD`,
+    });
+    total.push({
+      date: price.date,
+      amount: totalAmount,
+      hover: [
+        `Contributions: ${contributionAmount} AUD`,
+        `Earnings: ${earned} AUD`,
+        `Total: ${totalAmount} AUD`,
+      ].join("\n"),
+    });
+  }
+  return { contributions, earnings, total };
+}
+
+function weightedUnitPrices(
+  unitPrices: UnitPricePoint[],
+  snapshot: Snapshot | null,
+): Array<{ date: string; amount: string }> {
+  const byOption = new Map<string, UnitPricePoint[]>();
+  for (const point of unitPrices) {
+    const code = point.optionCode.trim();
+    if (!code || !point.date || !point.unitPrice) {
+      continue;
+    }
+    const series = byOption.get(code) ?? [];
+    series.push(point);
+    byOption.set(code, series);
+  }
+  for (const series of byOption.values()) {
+    series.sort((left, right) => left.date.localeCompare(right.date));
+  }
+  const holdings = snapshot?.holdings.filter((holding) => holding.optionCode.trim()) ?? [];
+  const weights = optionWeights(holdings, [...byOption.keys()]);
+  if (weights.length === 0) {
+    return [];
+  }
+  const dates = [...new Set(unitPrices.map((point) => point.date).filter(Boolean))].sort();
+  const points: Array<{ date: string; amount: string }> = [];
+  for (const date of dates) {
+    let weighted = "0";
+    let weightTotal = "0";
+    for (const weight of weights) {
+      const price = lastPriceOnOrBefore(byOption.get(weight.code) ?? [], date);
+      if (!price) {
+        continue;
+      }
+      weighted = addMoney(weighted, multiplyMoney(price, weight.weight));
+      weightTotal = addMoney(weightTotal, weight.weight);
+    }
+    if (weightTotal === "0") {
+      continue;
+    }
+    points.push({ date, amount: divideMoney(weighted, weightTotal, 8) });
+  }
+  return points;
+}
+
+function optionWeights(
+  holdings: Snapshot["holdings"],
+  optionCodes: string[],
+): Array<{ code: string; weight: string }> {
+  const held = holdings.filter((holding) => optionCodes.includes(holding.optionCode.trim()));
+  if (held.length > 0) {
+    const weights = held.map((holding) => ({
+      code: holding.optionCode.trim(),
+      weight: allocationWeight(holding.allocation),
+    }));
+    if (weights.some((item) => item.weight !== "0")) {
+      return weights;
+    }
+    return held.map((holding) => ({ code: holding.optionCode.trim(), weight: "1" }));
+  }
+  return optionCodes.map((code) => ({ code, weight: "1" }));
+}
+
+function allocationWeight(allocation: string): string {
+  const trimmed = allocation.trim().replace(/%$/, "");
+  try {
+    return normalizeMoney(trimmed || "0");
+  } catch {
+    return "0";
+  }
+}
+
+function lastPriceOnOrBefore(series: UnitPricePoint[], date: string): string {
+  let latest = "";
+  for (const point of series) {
+    if (point.date > date) {
+      break;
+    }
+    latest = point.unitPrice;
+  }
+  return latest;
+}
+
+function priceOnOrBefore(
+  prices: Array<{ date: string; amount: string }>,
+  date: string,
+): { date: string; amount: string } | null {
+  let latest: { date: string; amount: string } | null = null;
+  for (const price of prices) {
+    if (price.date > date) {
+      break;
+    }
+    latest = price;
+  }
+  return latest;
 }
 
 export function cpiAdjustedUnitPrices(
@@ -420,6 +586,10 @@ function formatPercent(rate: number): string {
   const percent = rate * 100;
   const rounded = percent.toFixed(1);
   return rounded === "-0.0" ? "0.0" : rounded;
+}
+
+function cents(amount: string): string {
+  return divideMoney(amount, "1", 2);
 }
 
 function uniqueSortedPoints(points: ChartPoint[]): ChartPoint[] {

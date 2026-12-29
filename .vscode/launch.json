@@ -15,7 +15,7 @@
       "outputCapture": "std",
       "sourceMaps": true,
       "outFiles": ["${workspaceFolder}/artmon-desktop/dist/**/*.js"],
-      "preLaunchTask": "Prepare artmon debug",
+      "preLaunchTask": "Build artmon",
       "console": "integratedTerminal"
     }
   ]

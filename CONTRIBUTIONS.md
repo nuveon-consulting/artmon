@@ -100,6 +100,7 @@ After collection, the Contributions data page and the fees, contributions, and t
 
 - The Contributions table lists contribution and tax rows together, with date, subtype, description, and amount.
 - The fees, contributions, and tax chart draws contribution totals and tax totals as separate bars. Each series uses its own scale. Those cash movements are not part of the unit-price charts.
+- The earnings from contributions report is a stacked line chart. Each contribution and contributions-tax row is converted to units at the unit price on that date. The lower line is the cumulative net contribution. The upper line adds the later investment earnings on those units. The selected date range clips the displayed points, and earlier contributions still count toward the running units. Fees stay out of this chart.
 - Performance charts stay independent of contributions. Unit-price series do not add contribution amounts back into investment return.
 
 ## Privacy

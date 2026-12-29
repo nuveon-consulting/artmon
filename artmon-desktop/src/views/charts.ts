@@ -15,7 +15,7 @@ const PAD = { top: 20, right: 56, bottom: 44, left: 128 };
 const X_INSET = 16;
 const SWATCHES = ["swatch-a", "swatch-b", "swatch-c", "swatch-d"];
 
-export type ReportId = "unit-prices" | "cpi-adjusted" | "rba-adjusted" | "movements";
+export type ReportId = "unit-prices" | "cpi-adjusted" | "rba-adjusted" | "movements" | "contribution-earnings";
 
 export function renderReport(charts: HistoryCharts, report: ReportId): string {
   switch (report) {
@@ -80,11 +80,134 @@ export function renderReport(charts: HistoryCharts, report: ReportId): string {
       );
     case "movements":
       return renderMovementsChart(charts);
+    case "contribution-earnings":
+      return renderContributionEarningsChart(charts);
     default: {
       const exhaustive: never = report;
       throw new Error(`Unhandled report: ${exhaustive}`);
     }
   }
+}
+
+function renderContributionEarningsChart(charts: HistoryCharts): string {
+  const contributions = charts.contributionEarnings.contributions;
+  const total = charts.contributionEarnings.total;
+  const earnings = charts.contributionEarnings.earnings;
+  const note =
+    "Each contribution and contributions-tax amount is converted to units at the unit price on that date. The lower line is the cumulative net contribution. The upper line adds the investment earnings on those units. Fees stay out of this chart.";
+  if (contributions.length === 0 || total.length === 0) {
+    return `
+      <figure class="chart" id="contribution-earnings-chart">
+        <figcaption>Earnings from contributions</figcaption>
+        <p class="chart-note">${escapeHtml(note)}</p>
+        <p class="chart-empty">Contribution earnings need stored contributions and daily unit prices.</p>
+      </figure>
+    `;
+  }
+  const dates = contributions.map((point) => point.date);
+  const stacked = total.map((point) => point.amount);
+  const base = contributions.map((point) => point.amount);
+  const amounts = [...stacked, ...base, "0"];
+  const rawMin = plotNumber(minString(amounts));
+  const rawMax = plotNumber(maxString(amounts));
+  const pad = rawMax === rawMin ? Math.max(Math.abs(rawMax) * 0.05, 1) : Math.max((rawMax - rawMin) * 0.08, 1);
+  const min = rawMin >= 0 ? 0 : rawMin - pad;
+  const max = rawMax + pad;
+  const span = max - min || 1;
+  const width = WIDTH;
+  const height = HEIGHT;
+  const padBox = { top: 20, right: 24, bottom: 44, left: 112 };
+  const innerWidth = width - padBox.left - padBox.right;
+  const innerHeight = height - padBox.top - padBox.bottom;
+  const xFor = (date: string): number => {
+    if (dates.length === 1) {
+      return padBox.left + innerWidth / 2;
+    }
+    return padBox.left + X_INSET + (dates.indexOf(date) / (dates.length - 1)) * (innerWidth - X_INSET * 2);
+  };
+  const yFor = (amount: string): number => padBox.top + ((max - plotNumber(amount)) / span) * innerHeight;
+  const zeroY = yFor("0");
+  const ticks = axisTicks(min, max);
+  const grid = ticks
+    .map((tick) => {
+      const y = yFor(tickAmount(tick));
+      return `
+        <line class="chart-grid" x1="${padBox.left}" y1="${y}" x2="${width - padBox.right}" y2="${y}"></line>
+        <text x="${padBox.left - 8}" y="${y + 4}" text-anchor="end">${escapeHtml(formatAxisMoney(tick))}</text>
+      `;
+    })
+    .join("");
+  const contributionArea = stackedAreaPath(dates, dates.map(() => "0"), base, xFor, yFor);
+  const earningsArea = stackedAreaPath(dates, base, stacked, xFor, yFor);
+  const contributionLine = linePath(dates, base, xFor, yFor);
+  const totalLine = linePath(dates, stacked, xFor, yFor);
+  const hits = total
+    .map((point, index) => {
+      const contribution = contributions[index];
+      const earned = earnings[index];
+      const label = formatAudMentions(
+        [
+          `Contributions: ${contribution?.amount ?? "0"} AUD`,
+          `Earnings: ${earned?.amount ?? "0"} AUD`,
+          `Total: ${point.amount} AUD`,
+        ].join("\n"),
+      );
+      return `<circle class="chart-hit swatch-contrib" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(label)}" cx="${xFor(point.date)}" cy="${yFor(point.amount)}" r="4"></circle>`;
+    })
+    .join("");
+  return `
+    <figure class="chart" id="contribution-earnings-chart">
+      <figcaption>Earnings from contributions</figcaption>
+      <p class="chart-note">${escapeHtml(note)}</p>
+      <div class="chart-legend">
+        <span class="chart-legend-item"><i class="swatch-contrib"></i>Contributions</span>
+        <span class="chart-legend-item"><i class="swatch-earn"></i>Earnings</span>
+      </div>
+      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Earnings from contributions">
+        ${grid}
+        <line class="chart-axis" x1="${padBox.left}" y1="${padBox.top}" x2="${padBox.left}" y2="${height - padBox.bottom}"></line>
+        <line class="chart-zero" x1="${padBox.left}" y1="${zeroY}" x2="${width - padBox.right}" y2="${zeroY}"></line>
+        <path class="chart-area swatch-contrib" d="${contributionArea}"></path>
+        <path class="chart-area swatch-earn" d="${earningsArea}"></path>
+        <path class="chart-line swatch-contrib" d="${contributionLine}" fill="none" stroke-width="2"></path>
+        <path class="chart-line swatch-earn" d="${totalLine}" fill="none" stroke-width="2"></path>
+        ${hits}
+        ${monthAxisLabels(dates, xFor, height - 14)}
+      </svg>
+      <div class="chart-tooltip" hidden></div>
+    </figure>
+  `;
+}
+
+function stackedAreaPath(
+  dates: string[],
+  lower: string[],
+  upper: string[],
+  xFor: (date: string) => number,
+  yFor: (amount: string) => number,
+): string {
+  if (dates.length === 0) {
+    return "";
+  }
+  const forward = dates.map((date, index) => `${index === 0 ? "M" : "L"} ${xFor(date)} ${yFor(upper[index] ?? "0")}`);
+  const back = [...dates]
+    .reverse()
+    .map((date, index) => {
+      const source = dates.length - 1 - index;
+      return `L ${xFor(date)} ${yFor(lower[source] ?? "0")}`;
+    });
+  return `${forward.join(" ")} ${back.join(" ")} Z`;
+}
+
+function linePath(
+  dates: string[],
+  amounts: string[],
+  xFor: (date: string) => number,
+  yFor: (amount: string) => number,
+): string {
+  return dates
+    .map((date, index) => `${index === 0 ? "M" : "L"} ${xFor(date)} ${yFor(amounts[index] ?? "0")}`)
+    .join(" ");
 }
 
 function renderMovementsChart(charts: HistoryCharts): string {

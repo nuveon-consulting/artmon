@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   cashFlowAdjustedPerformance,
+  contributionEarningsSeries,
   cpiAdjustedUnitPrices,
   cashIndexOnOrBefore,
   cpiOnOrBefore,
@@ -201,6 +202,45 @@ test("removes contributions, fees, and tax from investment performance", () => {
   );
   assert.equal(performance[0].amount, "0");
   assert.equal(performance[1].amount, "585");
+});
+
+test("stacks contribution value and earnings from later unit prices", () => {
+  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "100000", "110");
+  const series = contributionEarningsSeries(
+    [
+      row("2026-12-10", "500", "contribution", "employer_sg"),
+      row("2026-12-10", "-75", "tax", "contributions_tax"),
+    ],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-10", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+    ],
+    held,
+    { fromDate: "2026-12-01", toDate: "2026-12-31" },
+  );
+  assert.equal(series.contributions[0]?.amount, "425");
+  assert.equal(series.earnings[0]?.amount, "0");
+  assert.equal(series.total[0]?.amount, "425");
+  assert.equal(series.contributions[1]?.amount, "425");
+  assert.equal(series.earnings[1]?.amount, "42.5");
+  assert.equal(series.total[1]?.amount, "467.5");
+});
+
+test("keeps earlier contribution earnings when the selected range starts later", () => {
+  const held = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "100000", "110");
+  const series = contributionEarningsSeries(
+    [row("2026-12-10", "500", "contribution", "employer_sg")],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-10", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+    ],
+    held,
+    { fromDate: "2026-12-20", toDate: "2026-12-31" },
+  );
+  assert.equal(series.contributions.length, 1);
+  assert.equal(series.contributions[0]?.date, "2026-12-23");
+  assert.equal(series.earnings[0]?.amount, "50");
+  assert.equal(series.total[0]?.amount, "550");
 });
 
 test("measures unit-price performance on units already held", () => {

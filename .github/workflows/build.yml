@@ -51,16 +51,12 @@ jobs:
             os: macos-latest
             builder_args: --mac --arm64
             artifact_name: artmon-macos-arm64
-            artifact_path: |
-              artmon-desktop/release/*.dmg
-              artmon-desktop/release/*.zip
+            artifact_path: artmon-desktop/release/*.dmg
           - name: Windows
             os: windows-latest
             builder_args: --win --x64
             artifact_name: artmon-windows-x64
-            artifact_path: |
-              artmon-desktop/release/*.exe
-              artmon-desktop/release/*.zip
+            artifact_path: artmon-desktop/release/*.exe
     defaults:
       run:
         working-directory: artmon-desktop
@@ -137,7 +133,7 @@ jobs:
           body: |
             Unsigned CI build of artmon ${{ needs.version.outputs.semVer }}.
 
-            - macOS Apple Silicon: `.dmg` and `.zip`
-            - Windows x64: installer `.exe` and `.zip`
+            - macOS Apple Silicon: `.dmg`
+            - Windows x64: installer `.exe`
 
             macOS Gatekeeper and Windows SmartScreen may warn because these builds are unsigned.

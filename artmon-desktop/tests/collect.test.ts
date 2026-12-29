@@ -9,9 +9,17 @@ import { ArtmonDb } from "../electron/db.js";
 import dashboard from "./fixtures/dashboard.json";
 import investment from "./fixtures/investment.json";
 
+type HtmlMode = "ok" | "fail" | "long-range-rejected" | "all-rejected";
+
+const REJECTED_HTML =
+  '<html><div class="validation-summary-errors">The selected date range is not available.</div></html>';
+const EMPTY_HTML = `<table>
+  <tr><th>Date</th><th>Description</th><th>Amount</th></tr>
+</table>`;
+
 class FakePage implements PortalPage {
   constructor(
-    private readonly htmlFails: boolean,
+    private readonly htmlMode: HtmlMode,
     private readonly investmentHtml = false,
   ) {}
 
@@ -63,11 +71,17 @@ class FakePage implements PortalPage {
       return { ok: true, text: JSON.stringify([{ Key: "status", Value: "success" }]) };
     }
     if (url.includes("TransactionDetails")) {
-      if (this.htmlFails) {
+      if (this.htmlMode === "fail") {
         throw new Error("ART HTML POST failed for /MemberOnline/MemberPortal/Account/TransactionDetails");
       }
       const params = new URLSearchParams(init.body ?? "");
-      assert.equal(params.get("fromDate"), "01/01/2000");
+      const fromDate = params.get("fromDate") ?? "";
+      if (this.htmlMode === "all-rejected" || (this.htmlMode === "long-range-rejected" && fromDate === "01/01/2000")) {
+        return { ok: true, text: REJECTED_HTML };
+      }
+      if (this.htmlMode === "ok") {
+        assert.equal(fromDate, "01/01/2000");
+      }
       const typeCode = params.get("typeCode") ?? "";
       if (typeCode === "SFEE") {
         return { ok: true, text: fs.readFileSync(path.join(__dirname, "fixtures", "fees.html"), "utf8") };
@@ -78,7 +92,7 @@ class FakePage implements PortalPage {
           text: fs.readFileSync(path.join(__dirname, "fixtures", "contributions.html"), "utf8"),
         };
       }
-      return { ok: true, text: "<html></html>" };
+      return { ok: true, text: EMPTY_HTML };
     }
     throw new Error(`Unexpected fixture URL ${new URL(url).pathname}`);
   }
@@ -97,7 +111,7 @@ function tempDb(): { db: ArtmonDb; file: string } {
 
 test("collects a snapshot and classified ledger rows from fixture payloads", async () => {
   const { db, file } = tempDb();
-  const run = await collectAndStore(new FakePage(false), db, {
+  const run = await collectAndStore(new FakePage("ok"), db, {
     fetchUnitPrices: async () => [
       { optionCode: "BAL", optionName: "Balanced", date: "2026-12-22", unitPrice: "99.5" },
       { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "100" },
@@ -116,7 +130,7 @@ test("collects a snapshot and classified ledger rows from fixture payloads", asy
 
 test("collects holdings from investment details when investment is HTML", async () => {
   const { db, file } = tempDb();
-  const run = await collectAndStore(new FakePage(false, true), db, {
+  const run = await collectAndStore(new FakePage("ok", true), db, {
     fetchUnitPrices: async () => [],
   });
   assert.equal(run.outcome, "success");
@@ -127,13 +141,38 @@ test("collects holdings from investment details when investment is HTML", async 
 
 test("writes a snapshot when transaction HTML collection fails", async () => {
   const { db, file } = tempDb();
-  const run = await collectAndStore(new FakePage(true), db, {
+  const run = await collectAndStore(new FakePage("fail"), db, {
     fetchUnitPrices: async () => [],
   });
   assert.equal(run.outcome, "partial_write");
   assert.equal(run.snapshotCount, 1);
   assert.equal(db.latestSnapshot()?.accountBalance, "100000");
   assert.match(run.errorMessage, /transaction HTML/);
+  db.close();
+  fs.unlinkSync(file);
+});
+
+test("falls back to financial years when ART rejects history from 2000", async () => {
+  const { db, file } = tempDb();
+  const run = await collectAndStore(new FakePage("long-range-rejected"), db, {
+    fetchUnitPrices: async () => [],
+  });
+  assert.equal(run.outcome, "success");
+  assert.equal(run.errorMessage, "");
+  assert.ok(db.ledgerRows("fees", "2026-07-01", "2026-12-31").length >= 1);
+  assert.ok(db.ledgerRows("contributions", "2026-07-01", "2026-12-31").length >= 1);
+  db.close();
+  fs.unlinkSync(file);
+});
+
+test("records a partial write when every transaction history window is rejected", async () => {
+  const { db, file } = tempDb();
+  const run = await collectAndStore(new FakePage("all-rejected"), db, {
+    fetchUnitPrices: async () => [],
+  });
+  assert.equal(run.outcome, "partial_write");
+  assert.equal(run.snapshotCount, 1);
+  assert.match(run.errorMessage, /ART transaction history rejected/);
   db.close();
   fs.unlinkSync(file);
 });

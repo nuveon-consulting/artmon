@@ -40,6 +40,7 @@ const REPORT_ICONS = {
   "cpi-adjusted": Scale,
   "rba-adjusted": Landmark,
   movements: Banknote,
+  "contribution-earnings": Wallet,
 } as const;
 
 export function AppSidebar({

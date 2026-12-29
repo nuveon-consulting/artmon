@@ -183,6 +183,7 @@ test("returns snapshot history and separate chart series for the selected range"
   assert.equal(inRange.charts.fees[0]?.amount, "-10");
   assert.equal(inRange.charts.contributions[0]?.amount, "500");
   assert.equal(inRange.charts.tax[0]?.amount, "-75");
+  assert.equal(inRange.charts.contributionEarnings.contributions.length, 0);
   assert.equal(outOfRange.snapshotSeries.length, 0);
   assert.equal(outOfRange.charts.fees.length, 0);
   assert.equal(outOfRange.charts.contributions.length, 0);

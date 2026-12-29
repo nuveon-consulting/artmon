@@ -42,6 +42,8 @@ function reportTitle(page: ReportPage): string {
       return "RBA-adjusted unit prices";
     case "movements":
       return "Fees, contributions and tax";
+    case "contribution-earnings":
+      return "Earnings from contributions";
     default: {
       const exhaustive: never = page;
       throw new Error(`Unhandled report page: ${exhaustive}`);
@@ -59,6 +61,8 @@ function reportDescription(page: ReportPage): string {
       return "Unit prices restated against the RBA cash rate total return index.";
     case "movements":
       return "Account fees, contributions, and contributions tax as separate series.";
+    case "contribution-earnings":
+      return "Cumulative contributions stacked with the investment earnings on those contributions.";
     default: {
       const exhaustive: never = page;
       throw new Error(`Unhandled report page: ${exhaustive}`);

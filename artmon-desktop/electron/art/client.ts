@@ -164,6 +164,7 @@ async function collectTypeHistory(
     return full.rows;
   }
   const rows: SourceTransaction[] = [];
+  let accepted = false;
   let consecutiveRejects = 0;
   for (const financialYear of financialYearsFrom(fromDate)) {
     const window = financialYearWindow(financialYear);
@@ -181,9 +182,10 @@ async function collectTypeHistory(
       continue;
     }
     consecutiveRejects = 0;
+    accepted = true;
     rows.push(...year.rows);
   }
-  if (rows.length === 0) {
+  if (!accepted) {
     throw new Error(`ART transaction history rejected ${typeCode}`);
   }
   return rows;

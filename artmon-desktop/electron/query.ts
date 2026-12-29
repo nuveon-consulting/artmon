@@ -1,6 +1,6 @@
 import type { ArtmonDb } from "./db.js";
 import { publicHistoryStatus } from "./public-history.js";
-import { historyCharts, snapshotView } from "./series.js";
+import { contributionEarningsSeries, historyCharts, snapshotView } from "./series.js";
 import type { HistoryQuery, HistoryView, LoginStep } from "./types.js";
 
 export function defaultRange(today = new Date()): HistoryQuery {
@@ -26,10 +26,17 @@ export function queryHistory(
   const lastRun = db.latestRun();
   const persistedError =
     lastRun && lastRun.outcome !== "success" && lastRun.errorMessage ? lastRun.errorMessage : "";
+  const charts = historyCharts(snapshotSeries, fees, contributions, unitPrices, cpiHistory, cashIndexHistory);
+  charts.contributionEarnings = contributionEarningsSeries(
+    db.ledgerRows("contributions", "2000-01-01", range.toDate),
+    db.unitPricesInRange("2000-01-01", range.toDate),
+    snapshot,
+    range,
+  );
   return {
     snapshot: snapshot ? snapshotView(snapshot) : null,
     snapshotSeries: snapshotSeries.map(snapshotView),
-    charts: historyCharts(snapshotSeries, fees, contributions, unitPrices, cpiHistory, cashIndexHistory),
+    charts,
     performance,
     fees,
     contributions,

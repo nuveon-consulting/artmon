@@ -245,14 +245,12 @@ export function updateAssetName(
       if (arch !== "arm64") {
         throw new Error("artmon updates are published for Apple Silicon Macs");
       }
-      return `artmon-${version}-mac-arm64.zip`;
+      return `artmon-${version}-mac-arm64.dmg`;
     case "win32":
       if (arch !== "x64") {
         throw new Error("artmon updates are published for Windows x64");
       }
-      return isWindowsNsisInstall(execPath)
-        ? `artmon-${version}-win-x64.exe`
-        : `artmon-${version}-win-x64.zip`;
+      return `artmon-${version}-win-x64.exe`;
     case "linux":
     case "aix":
     case "android":
@@ -278,11 +276,6 @@ export function macAppBundlePath(execPath: string): string {
     throw new Error("artmon is not running from a macOS app bundle");
   }
   return bundle;
-}
-
-export function isWindowsNsisInstall(execPath: string): boolean {
-  const directory = path.dirname(execPath);
-  return fs.existsSync(path.join(directory, `Uninstall ${PRODUCT_NAME}.exe`));
 }
 
 export async function fetchLatestVersion(fetchImpl: UpdateFetch = defaultUpdateFetch): Promise<string> {
@@ -543,7 +536,7 @@ async function installDownloadedUpdate(packagePath: string, workDir: string, run
       await installMacUpdate(packagePath, workDir, runtime);
       return;
     case "win32":
-      await installWindowsUpdate(packagePath, workDir, runtime);
+      await installWindowsUpdate(packagePath);
       return;
     case "linux":
     case "aix":
@@ -565,10 +558,7 @@ async function installDownloadedUpdate(packagePath: string, workDir: string, run
 async function installMacUpdate(packagePath: string, workDir: string, runtime: UpdateRuntime): Promise<void> {
   const bundle = macAppBundlePath(runtime.execPath);
   assertWritableDirectory(path.dirname(bundle), "Move artmon to Applications before updating");
-  const extractDir = path.join(workDir, "extract");
-  fs.mkdirSync(extractDir, { recursive: true });
-  await runCommand("ditto", ["-x", "-k", packagePath, extractDir]);
-  const nextBundle = findMacAppBundle(extractDir);
+  const nextBundle = await extractMacAppFromDmg(packagePath, workDir);
   const scriptPath = path.join(workDir, "install-mac.sh");
   fs.writeFileSync(
     scriptPath,
@@ -602,43 +592,39 @@ open "$current"
   spawnDetached("/bin/bash", [scriptPath, String(runtime.pid), bundle, nextBundle]);
 }
 
-async function installWindowsUpdate(packagePath: string, workDir: string, runtime: UpdateRuntime): Promise<void> {
-  if (isWindowsNsisInstall(runtime.execPath)) {
-    spawnDetached(packagePath, ["/S", "--updated", "--force-run"]);
-    return;
+async function installWindowsUpdate(packagePath: string): Promise<void> {
+  spawnDetached(packagePath, ["/S", "--updated", "--force-run"]);
+}
+
+async function extractMacAppFromDmg(packagePath: string, workDir: string): Promise<string> {
+  const mountDir = path.join(workDir, "dmg");
+  fs.mkdirSync(mountDir, { recursive: true });
+  await clearQuarantine(packagePath);
+  await runCommand("hdiutil", ["attach", packagePath, "-nobrowse", "-readonly", "-mountpoint", mountDir]);
+  try {
+    const mountedBundle = findMacAppBundle(mountDir);
+    const stagedBundle = path.join(workDir, `${PRODUCT_NAME}.app`);
+    await runCommand("ditto", [mountedBundle, stagedBundle]);
+    return stagedBundle;
+  } finally {
+    await detachMacDiskImage(mountDir);
   }
-  const installDir = path.dirname(runtime.execPath);
-  assertWritableDirectory(installDir, "artmon cannot write to its install folder");
-  const extractDir = path.join(workDir, "extract");
-  fs.mkdirSync(extractDir, { recursive: true });
-  await runCommand("powershell.exe", [
-    "-NoProfile",
-    "-Command",
-    `Expand-Archive -LiteralPath ${JSON.stringify(packagePath)} -DestinationPath ${JSON.stringify(extractDir)} -Force`,
-  ]);
-  const nextRoot = findWindowsAppRoot(extractDir);
-  const scriptPath = path.join(workDir, "install-win.ps1");
-  fs.writeFileSync(
-    scriptPath,
-    `param([int]$ProcessId, [string]$CurrentDir, [string]$NextDir, [string]$ExeName)
-$ErrorActionPreference = "Stop"
-Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
-Copy-Item -Path (Join-Path $NextDir "*") -Destination $CurrentDir -Recurse -Force
-Start-Process -FilePath (Join-Path $CurrentDir $ExeName)
-`,
-    "utf8",
-  );
-  spawnDetached("powershell.exe", [
-    "-NoProfile",
-    "-ExecutionPolicy",
-    "Bypass",
-    "-File",
-    scriptPath,
-    String(runtime.pid),
-    installDir,
-    nextRoot,
-    path.basename(runtime.execPath),
-  ]);
+}
+
+async function detachMacDiskImage(mountDir: string): Promise<void> {
+  try {
+    await runCommand("hdiutil", ["detach", mountDir, "-quiet"]);
+  } catch {
+    await runCommand("hdiutil", ["detach", mountDir, "-force"]);
+  }
+}
+
+async function clearQuarantine(targetPath: string): Promise<void> {
+  try {
+    await runCommand("xattr", ["-dr", "com.apple.quarantine", targetPath]);
+  } catch {
+    // Unsigned downloads may already lack the quarantine attribute.
+  }
 }
 
 function findMacAppBundle(extractDir: string): string {
@@ -651,19 +637,6 @@ function findMacAppBundle(extractDir: string): string {
     throw new Error("The macOS update package did not contain artmon.app");
   }
   return path.join(extractDir, match);
-}
-
-function findWindowsAppRoot(extractDir: string): string {
-  if (fs.existsSync(path.join(extractDir, `${PRODUCT_NAME}.exe`))) {
-    return extractDir;
-  }
-  for (const name of fs.readdirSync(extractDir)) {
-    const candidate = path.join(extractDir, name);
-    if (fs.statSync(candidate).isDirectory() && fs.existsSync(path.join(candidate, `${PRODUCT_NAME}.exe`))) {
-      return candidate;
-    }
-  }
-  throw new Error("The Windows update package did not contain artmon.exe");
 }
 
 function comparePrereleasePart(left: string, right: string): number {

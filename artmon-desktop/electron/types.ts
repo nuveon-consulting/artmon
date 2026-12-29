@@ -171,6 +171,12 @@ export interface UnitPriceTrend {
   annualRatePercent: string;
 }
 
+export interface ContributionEarningsChart {
+  contributions: ChartPoint[];
+  earnings: ChartPoint[];
+  total: ChartPoint[];
+}
+
 export interface HistoryCharts {
   unitPrices: NamedChartSeries[];
   unitPriceTrends: UnitPriceTrend[];
@@ -183,6 +189,7 @@ export interface HistoryCharts {
   fees: ChartPoint[];
   contributions: ChartPoint[];
   tax: ChartPoint[];
+  contributionEarnings: ContributionEarningsChart;
 }
 
 export interface HistoryView {
