@@ -1,0 +1,10 @@
+workflow: GitHubFlow/v1
+calculation:
+  next-version: 0.1.0
+  branches:
+    main:
+      regex: ^master$|^main$
+      increment: Patch
+      mode: ContinuousDelivery
+    pull-request:
+      mode: ContinuousDelivery
