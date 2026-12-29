@@ -44,6 +44,10 @@ function reportTitle(page: ReportPage): string {
       return "Fees, contributions and tax";
     case "contribution-earnings":
       return "Earnings from contributions";
+    case "cpi-adjusted-earnings":
+      return "CPI-adjusted earnings";
+    case "rba-adjusted-earnings":
+      return "RBA-adjusted earnings";
     default: {
       const exhaustive: never = page;
       throw new Error(`Unhandled report page: ${exhaustive}`);
@@ -63,6 +67,10 @@ function reportDescription(page: ReportPage): string {
       return "Account fees, contributions, and contributions tax as separate series.";
     case "contribution-earnings":
       return "Earnings, contributions, and prior value stacked back from the current account balance.";
+    case "cpi-adjusted-earnings":
+      return "Investment earnings restated in current purchasing power.";
+    case "rba-adjusted-earnings":
+      return "Investment earnings restated against the RBA cash rate total return index.";
     default: {
       const exhaustive: never = page;
       throw new Error(`Unhandled report page: ${exhaustive}`);

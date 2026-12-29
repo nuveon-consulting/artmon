@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type {
+  ExportRequest,
+  ExportResult,
   HistoryQuery,
   HistoryView,
   LoginResult,
@@ -35,6 +37,7 @@ whenDocumentElement(() => {
 contextBridge.exposeInMainWorld("artmon", {
   startup: (): Promise<HistoryView> => ipcRenderer.invoke("artmon:startup"),
   query: (range: HistoryQuery): Promise<HistoryView> => ipcRenderer.invoke("artmon:query", range),
+  exportHistory: (request: ExportRequest): Promise<ExportResult> => ipcRenderer.invoke("artmon:export-history", request),
   beginLogin: (): Promise<LoginResult> => ipcRenderer.invoke("artmon:begin-login"),
   checkLogin: (): Promise<LoginResult> => ipcRenderer.invoke("artmon:check-login"),
   refresh: (): Promise<HistoryView> => ipcRenderer.invoke("artmon:refresh"),

@@ -1,4 +1,6 @@
 import type {
+  ExportRequest,
+  ExportResult,
   HistoryQuery,
   HistoryView,
   LoginResult,
@@ -10,6 +12,7 @@ import type {
 export interface ArtmonBridge {
   startup: () => Promise<HistoryView>;
   query: (range: HistoryQuery) => Promise<HistoryView>;
+  exportHistory: (request: ExportRequest) => Promise<ExportResult>;
   beginLogin: () => Promise<LoginResult>;
   checkLogin: () => Promise<LoginResult>;
   refresh: () => Promise<HistoryView>;

@@ -4,9 +4,17 @@ export type DataPage =
   | "fees"
   | "contributions"
   | "public-history"
+  | "export"
   | "collection";
 
-export type ReportPage = "unit-prices" | "cpi-adjusted" | "rba-adjusted" | "movements" | "contribution-earnings";
+export type ReportPage =
+  | "unit-prices"
+  | "cpi-adjusted"
+  | "rba-adjusted"
+  | "movements"
+  | "contribution-earnings"
+  | "cpi-adjusted-earnings"
+  | "rba-adjusted-earnings";
 
 export type AppPage = DataPage | ReportPage;
 
@@ -16,6 +24,7 @@ export const DATA_PAGES: Array<{ id: DataPage; label: string }> = [
   { id: "fees", label: "Fees" },
   { id: "contributions", label: "Contributions" },
   { id: "public-history", label: "Public history" },
+  { id: "export", label: "Export" },
   { id: "collection", label: "Collection" },
 ];
 
@@ -25,6 +34,8 @@ export const REPORT_PAGES: Array<{ id: ReportPage; label: string }> = [
   { id: "rba-adjusted", label: "RBA-adjusted unit prices" },
   { id: "movements", label: "Fees, contributions and tax" },
   { id: "contribution-earnings", label: "Earnings from contributions" },
+  { id: "cpi-adjusted-earnings", label: "CPI-adjusted earnings" },
+  { id: "rba-adjusted-earnings", label: "RBA-adjusted earnings" },
 ];
 
 export function isReportPage(page: AppPage): page is ReportPage {

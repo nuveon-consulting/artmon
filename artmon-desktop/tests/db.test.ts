@@ -273,6 +273,62 @@ test("charts unit prices offset by stored CPI", () => {
   fs.unlinkSync(file);
 });
 
+test("charts earnings offset by stored CPI and cash-rate history", () => {
+  const { db, file } = tempDb();
+  const snapshot = snapshotFromPayloads({
+    capturedAt: "2026-12-29T01:00:00Z",
+    dashboard,
+    accounts: dashboard,
+    investment,
+    investmentDetails: {},
+  });
+  db.upsertUnitPrices(
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-06-30", unitPrice: "90" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-07-31", unitPrice: "95" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-09-30", unitPrice: "100" },
+    ],
+    snapshot.capturedAt,
+  );
+  db.upsertCpi(
+    [
+      { date: "2026-06-30", indexValue: "100", frequency: "monthly" },
+      { date: "2026-07-31", indexValue: "100", frequency: "monthly" },
+      { date: "2026-09-30", indexValue: "110", frequency: "monthly" },
+    ],
+    snapshot.capturedAt,
+  );
+  db.upsertCashIndex(
+    [
+      { date: "2026-06-30", indexValue: "100" },
+      { date: "2026-07-31", indexValue: "100" },
+      { date: "2026-09-30", indexValue: "110" },
+    ],
+    snapshot.capturedAt,
+  );
+  db.ingestCollection(snapshot, [], {
+    id: "run:adjusted-earnings",
+    startedAt: snapshot.capturedAt,
+    finishedAt: snapshot.capturedAt,
+    outcome: "success",
+    snapshotCount: 1,
+    ledgerCount: 0,
+    errorClass: "",
+    errorMessage: "",
+    unclassified: [],
+  });
+  const view = queryHistory(db, { fromDate: "2026-06-30", toDate: "2026-09-30" }, "signed_out", false, "");
+  assert.equal(view.charts.contributionEarnings.earnings[1]?.amount, "5000");
+  assert.equal(view.charts.cpiAdjustedEarnings[1]?.amount, "5500");
+  assert.equal(view.charts.cpiAdjustedEarnings[2]?.amount, "10000");
+  assert.equal(view.charts.cpiAdjustedEarningsTrends[0]?.points.length, 3);
+  assert.equal(view.charts.rbaAdjustedEarnings[1]?.amount, "5500");
+  assert.equal(view.charts.rbaAdjustedEarnings[2]?.amount, "10000");
+  assert.equal(view.charts.rbaAdjustedEarningsTrends[0]?.points.length, 3);
+  db.close();
+  fs.unlinkSync(file);
+});
+
 test("compensates implausible statement fees without rewriting the original rows", () => {
   const { db, file } = tempDb();
   const snapshot = snapshotFromPayloads({

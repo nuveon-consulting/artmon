@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { HistoryQuery, HistoryView, UpdateStatus } from "../electron/types";
+import type { ExportFormat, ExportResult, HistoryQuery, HistoryView, UpdateStatus } from "../electron/types";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UpdateBanner } from "@/components/update-banner";
@@ -18,6 +18,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [bootError, setBootError] = useState("");
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
+  const [exportResult, setExportResult] = useState<ExportResult | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,6 +134,32 @@ export function App() {
     }
   }
 
+  async function exportHistory(format: ExportFormat): Promise<ExportResult> {
+    setBusy(true);
+    try {
+      const result = await window.artmon.exportHistory({
+        format,
+        fromDate: range.fromDate,
+        toDate: range.toDate,
+      });
+      setExportResult(result.canceled ? null : result);
+      return result;
+    } catch (error) {
+      const failed: ExportResult = {
+        canceled: false,
+        format,
+        fileName: "",
+        tableCount: 0,
+        rowCount: 0,
+        error: error instanceof Error ? error.message : "Export failed",
+      };
+      setExportResult(failed);
+      return failed;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function installUpdate(): Promise<void> {
     setUpdate(await window.artmon.installUpdate());
   }
@@ -195,6 +222,18 @@ export function App() {
                 }}
               />
             ) : null}
+            {exportResult && page === "export" ? (
+              <Alert variant={exportResult.error ? "destructive" : "default"}>
+                <AlertTitle>{exportResult.error ? "Export failed" : "History exported"}</AlertTitle>
+                <AlertDescription>
+                  {exportResult.error
+                    ? exportResult.error
+                    : `Saved ${exportResult.fileName} with ${exportResult.rowCount} ${
+                        exportResult.rowCount === 1 ? "row" : "rows"
+                      } across ${exportResult.tableCount} tables.`}
+                </AlertDescription>
+              </Alert>
+            ) : null}
             {isReportPage(page) ? (
               <ReportPageView
                 page={page}
@@ -222,6 +261,7 @@ export function App() {
                 onDownloadPublicHistory={() => {
                   void downloadPublicHistory();
                 }}
+                onExport={exportHistory}
               />
             )}
           </div>

@@ -1,14 +1,28 @@
 import path from "node:path";
-import { app, BrowserWindow, ipcMain, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
 import { AuthSession } from "./auth.js";
 import { refreshHeldUnitPrices } from "./collect.js";
 import { ArtmonDb } from "./db.js";
+import {
+  defaultExportFileName,
+  isExportFormat,
+  isHistoryQuery,
+  writeHistoryExport,
+} from "./export.js";
 import { appIconPath, applyDockIcon } from "./icon.js";
 import { configureLog, logError, logInfo } from "./log.js";
 import { isThemePreference, readThemePreference, writeThemePreference } from "./preferences.js";
 import { refreshPublicMarketHistory } from "./public-history.js";
 import { defaultRange, queryHistory } from "./query.js";
-import type { HistoryQuery, ResolvedTheme, ThemePreference, ThemeState, UpdateStatus } from "./types.js";
+import type {
+  ExportFormat,
+  ExportResult,
+  HistoryQuery,
+  ResolvedTheme,
+  ThemePreference,
+  ThemeState,
+  UpdateStatus,
+} from "./types.js";
 import { AppUpdater, UPDATE_FEED_FILE, configureUpdateFeed, readUpdateFeedFile, releasesPageUrl } from "./update.js";
 
 let db: ArtmonDb | null = null;
@@ -100,6 +114,81 @@ function currentUpdater(): AppUpdater {
   return updater;
 }
 
+async function exportHistory(sender: Electron.WebContents, request: unknown): Promise<ExportResult> {
+  if (!db) {
+    throw new Error("artmon is not ready");
+  }
+  if (!isExportRequest(request)) {
+    throw new Error("Export needs a format and a date range");
+  }
+  const window = BrowserWindow.fromWebContents(sender);
+  const options = {
+    title: "Export artmon history",
+    defaultPath: path.join(app.getPath("documents"), defaultExportFileName(request.format)),
+    filters: exportFilters(request.format),
+  };
+  const save = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
+  if (save.canceled || !save.filePath) {
+    return emptyExportResult(true);
+  }
+  try {
+    const written = writeHistoryExport(db, { fromDate: request.fromDate, toDate: request.toDate }, request.format, save.filePath);
+    logInfo("history exported", {
+      format: request.format,
+      tables: written.tableCount,
+      rows: written.rowCount,
+    });
+    return {
+      canceled: false,
+      format: request.format,
+      fileName: path.basename(save.filePath),
+      tableCount: written.tableCount,
+      rowCount: written.rowCount,
+      error: "",
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Export failed";
+    logError("history export failed", { format: request.format, error: message });
+    return {
+      ...emptyExportResult(false),
+      format: request.format,
+      error: message,
+    };
+  }
+}
+
+function isExportRequest(value: unknown): value is { format: ExportFormat; fromDate: string; toDate: string } {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const request = value as { format?: unknown; fromDate?: unknown; toDate?: unknown };
+  return isExportFormat(request.format) && isHistoryQuery({ fromDate: request.fromDate, toDate: request.toDate });
+}
+
+function exportFilters(format: ExportFormat): Electron.FileFilter[] {
+  switch (format) {
+    case "xlsx":
+      return [{ name: "Excel workbook", extensions: ["xlsx"] }];
+    case "csv":
+      return [{ name: "CSV archive", extensions: ["zip"] }];
+    default: {
+      const exhaustive: never = format;
+      throw new Error(`Unhandled export format: ${exhaustive}`);
+    }
+  }
+}
+
+function emptyExportResult(canceled: boolean): ExportResult {
+  return {
+    canceled,
+    format: "",
+    fileName: "",
+    tableCount: 0,
+    rowCount: 0,
+    error: "",
+  };
+}
+
 function currentView() {
   if (!db || !auth) {
     throw new Error("artmon is not ready");
@@ -167,6 +256,9 @@ function registerIpc(): void {
   ipcMain.handle("artmon:query", async (_event, next: HistoryQuery) => {
     range = next;
     return currentView();
+  });
+  ipcMain.handle("artmon:export-history", async (event, request: unknown) => {
+    return exportHistory(event.sender, request);
   });
   ipcMain.handle("artmon:begin-login", async () => {
     if (!auth) {

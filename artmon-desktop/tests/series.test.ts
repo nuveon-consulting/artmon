@@ -3,13 +3,18 @@ import test from "node:test";
 import {
   cashFlowAdjustedPerformance,
   contributionEarningsSeries,
+  cpiAdjustedEarnings,
+  cpiAdjustedEarningsReturnRate,
   cpiAdjustedUnitPrices,
   cashIndexOnOrBefore,
   cpiOnOrBefore,
   dailyTotals,
+  earningsTrend,
+  rbaAdjustedEarningsReturnRate,
   historyCharts,
   latestCashIndex,
   latestCpi,
+  rbaAdjustedEarnings,
   rbaAdjustedUnitPrices,
   latestSnapshotsByBalanceDate,
   unitPricePerformance,
@@ -327,6 +332,120 @@ test("increases cumulative earnings when later unit prices rise", () => {
   assert.equal(series.stacked[2]?.amount, "100000");
   assert.equal(series.prior[2]?.amount, "99500");
   assert.equal(series.total[2]?.amount, "120000");
+});
+
+test("restates earnings in current purchasing power", () => {
+  const held = snapshot("2026-12-24T01:00:00Z", "2026-12-24", "120000", "120");
+  const series = contributionEarningsSeries(
+    [row("2026-12-10", "500", "contribution", "employer_sg")],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-10", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-24", unitPrice: "120" },
+    ],
+    held,
+    { fromDate: "2026-12-01", toDate: "2026-12-31" },
+  );
+  const adjusted = cpiAdjustedEarnings(series.earnings, [
+    { date: "2026-12-10", indexValue: "100", frequency: "monthly" },
+    { date: "2026-12-23", indexValue: "100", frequency: "monthly" },
+    { date: "2026-12-24", indexValue: "110", frequency: "monthly" },
+  ]);
+  assert.equal(adjusted[0]?.amount, "0");
+  assert.equal(adjusted[1]?.amount, "11000");
+  assert.equal(adjusted[2]?.amount, "20000");
+  assert.match(adjusted[1]?.hover ?? "", /CPI 100 on 2026-12-23/);
+  assert.equal(cpiAdjustedEarnings(series.earnings, []).length, 0);
+  const trend = earningsTrend({ name: "Earnings", points: adjusted });
+  assert.ok(trend);
+  assert.equal(trend.points.length, 3);
+  assert.equal(trend.annualRatePercent, "");
+});
+
+test("reports the CPI-adjusted annual investment return for earnings", () => {
+  const held = snapshot("2027-01-01T01:00:00Z", "2027-01-01", "110000", "110");
+  const series = contributionEarningsSeries(
+    [],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-01-01", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2027-01-01", unitPrice: "110" },
+    ],
+    held,
+    { fromDate: "2026-01-01", toDate: "2027-01-01" },
+  );
+  assert.equal(
+    cpiAdjustedEarningsReturnRate(series, [
+      { date: "2026-01-01", indexValue: "100", frequency: "monthly" },
+      { date: "2027-01-01", indexValue: "100", frequency: "monthly" },
+    ]),
+    "10.0",
+  );
+  assert.equal(
+    cpiAdjustedEarningsReturnRate(series, [
+      { date: "2026-01-01", indexValue: "100", frequency: "monthly" },
+      { date: "2027-01-01", indexValue: "110", frequency: "monthly" },
+    ]),
+    "0.0",
+  );
+});
+
+test("restates earnings against the RBA cash rate index", () => {
+  const held = snapshot("2026-12-24T01:00:00Z", "2026-12-24", "120000", "120");
+  const series = contributionEarningsSeries(
+    [row("2026-12-10", "500", "contribution", "employer_sg")],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-10", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "110" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-24", unitPrice: "120" },
+    ],
+    held,
+    { fromDate: "2026-12-01", toDate: "2026-12-31" },
+  );
+  const adjusted = rbaAdjustedEarnings(series.earnings, [
+    { date: "2026-12-10", indexValue: "100" },
+    { date: "2026-12-23", indexValue: "100" },
+    { date: "2026-12-24", indexValue: "110" },
+  ]);
+  assert.equal(adjusted[0]?.amount, "0");
+  assert.equal(adjusted[1]?.amount, "11000");
+  assert.equal(adjusted[2]?.amount, "20000");
+  assert.match(adjusted[1]?.hover ?? "", /Cash rate index 100 on 2026-12-23/);
+  assert.equal(rbaAdjustedEarnings(series.earnings, []).length, 0);
+  const trend = earningsTrend({ name: "Earnings", points: adjusted });
+  assert.ok(trend);
+  assert.equal(trend.points.length, 3);
+  assert.equal(trend.annualRatePercent, "");
+});
+
+test("reports the RBA-adjusted annual investment return for earnings", () => {
+  const held = snapshot("2027-01-01T01:00:00Z", "2027-01-01", "110000", "110");
+  const series = contributionEarningsSeries(
+    [],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-01-01", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2027-01-01", unitPrice: "110" },
+    ],
+    held,
+    { fromDate: "2026-01-01", toDate: "2027-01-01" },
+  );
+  assert.equal(
+    rbaAdjustedEarningsReturnRate(series, [
+      { date: "2026-01-01", indexValue: "100" },
+      { date: "2027-01-01", indexValue: "100" },
+    ]),
+    "10.0",
+  );
+  assert.equal(
+    rbaAdjustedEarningsReturnRate(series, [
+      { date: "2026-01-01", indexValue: "100" },
+      { date: "2027-01-01", indexValue: "110" },
+    ]),
+    "0.0",
+  );
 });
 
 test("measures unit-price performance on units already held", () => {

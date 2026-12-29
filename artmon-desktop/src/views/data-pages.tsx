@@ -1,4 +1,6 @@
 import type {
+  ExportFormat,
+  ExportResult,
   HistoryQuery,
   HistoryView,
   LedgerRow,
@@ -32,6 +34,7 @@ export function DataPageView({
   onOpenLogin,
   onRefresh,
   onDownloadPublicHistory,
+  onExport,
 }: {
   page: DataPage;
   view: HistoryView;
@@ -41,6 +44,7 @@ export function DataPageView({
   onOpenLogin: () => void;
   onRefresh: () => void;
   onDownloadPublicHistory: () => void;
+  onExport: (format: ExportFormat) => Promise<ExportResult>;
 }) {
   switch (page) {
     case "snapshot":
@@ -53,6 +57,8 @@ export function DataPageView({
       return <LedgerPage title="Contributions" rows={view.contributions} range={range} onRange={onRange} />;
     case "public-history":
       return <PublicHistoryPage status={view.publicHistory} />;
+    case "export":
+      return <ExportPage range={range} busy={busy} onRange={onRange} onExport={onExport} />;
     case "collection":
       return (
         <CollectionPage
@@ -191,6 +197,46 @@ function LedgerPage({
               )}
             </TableBody>
           </Table>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function ExportPage({
+  range,
+  busy,
+  onRange,
+  onExport,
+}: {
+  range: HistoryQuery;
+  busy: boolean;
+  onRange: (range: HistoryQuery) => void;
+  onExport: (format: ExportFormat) => Promise<ExportResult>;
+}) {
+  return (
+    <div className="grid gap-4">
+      <RangeForm key={`${range.fromDate}:${range.toDate}`} range={range} onRange={onRange} />
+      <Card>
+        <CardHeader>
+          <CardTitle>Export history</CardTitle>
+          <CardDescription>
+            Save the selected date range from the local database. Performance, fees, and contributions stay in
+            separate tables. Amounts are written as decimal strings.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3">
+          <p className="text-sm text-muted-foreground">
+            An Excel workbook uses one sheet per table. A CSV export writes a zip archive with one file per table.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={busy} onClick={() => void onExport("xlsx")}>
+              Export Excel workbook
+            </Button>
+            <Button variant="outline" disabled={busy} onClick={() => void onExport("csv")}>
+              Export CSV archive
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>

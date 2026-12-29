@@ -15,7 +15,14 @@ const PAD = { top: 20, right: 56, bottom: 44, left: 128 };
 const X_INSET = 16;
 const SWATCHES = ["swatch-a", "swatch-b", "swatch-c", "swatch-d"];
 
-export type ReportId = "unit-prices" | "cpi-adjusted" | "rba-adjusted" | "movements" | "contribution-earnings";
+export type ReportId =
+  | "unit-prices"
+  | "cpi-adjusted"
+  | "rba-adjusted"
+  | "movements"
+  | "contribution-earnings"
+  | "cpi-adjusted-earnings"
+  | "rba-adjusted-earnings";
 
 export function renderReport(charts: HistoryCharts, report: ReportId): string {
   switch (report) {
@@ -82,6 +89,40 @@ export function renderReport(charts: HistoryCharts, report: ReportId): string {
       return renderMovementsChart(charts);
     case "contribution-earnings":
       return renderContributionEarningsChart(charts);
+    case "cpi-adjusted-earnings":
+      return renderChart(
+        "cpi-earnings-chart",
+        "CPI-adjusted earnings",
+        [
+          {
+            name: "Earnings",
+            swatch: "swatch-cpi-price",
+            points: charts.cpiAdjustedEarnings,
+            kind: "line" as const,
+          },
+        ],
+        "Cumulative investment earnings are restated in current purchasing power using the latest CPI and the CPI in force on that date. Monthly CPI is used when it is available, and earlier dates use quarterly CPI. The green dashed trend line shows the fitted earnings path. The legend shows the effective annual investment return after inflation.",
+        charts.cpiAdjustedEarningsTrends,
+        "swatch-cpi-trend",
+        formatCurrency,
+      );
+    case "rba-adjusted-earnings":
+      return renderChart(
+        "rba-earnings-chart",
+        "RBA-adjusted earnings",
+        [
+          {
+            name: "Earnings",
+            swatch: "swatch-cpi-price",
+            points: charts.rbaAdjustedEarnings,
+            kind: "line" as const,
+          },
+        ],
+        "Cumulative investment earnings are restated against the RBA cash rate total return index, using the latest index and the index on that date. The green dashed trend line shows the fitted earnings path. The legend shows the effective annual investment return after the cash rate.",
+        charts.rbaAdjustedEarningsTrends,
+        "swatch-cpi-trend",
+        formatCurrency,
+      );
     default: {
       const exhaustive: never = report;
       throw new Error(`Unhandled report: ${exhaustive}`);
@@ -153,12 +194,13 @@ function renderContributionEarningsChart(charts: HistoryCharts): string {
       const earning = earnings[index];
       const prior = priorPoints[index];
       const label = formatAudMentions(
-        [
-          `Earnings: ${earning?.amount ?? "0"} AUD`,
-          `Contributions: ${contribution?.amount ?? "0"} AUD`,
-          `Prior value: ${prior?.amount ?? "0"} AUD`,
-          `Account value: ${point.amount} AUD`,
-        ].join("\n"),
+        point.hover ??
+          [
+            `Earnings: ${earning?.amount ?? "0"} AUD`,
+            `Contributions: ${contribution?.amount ?? "0"} AUD`,
+            `Prior value: ${prior?.amount ?? "0"} AUD`,
+            `Account value: ${point.amount} AUD`,
+          ].join("\n"),
       );
       return `<circle class="chart-hit swatch-earn" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(label)}" cx="${xFor(point.date)}" cy="${yFor(point.amount)}" r="4"></circle>`;
     })
@@ -521,6 +563,7 @@ function renderChart(
   note = "",
   trends: UnitPriceTrend[] = [],
   trendSwatch = "swatch-unit-trend",
+  format: (amount: string) => string = formatUnitPrice,
 ): string {
   const dates = uniqueDates(series);
   if (dates.length === 0) {
@@ -531,7 +574,11 @@ function renderChart(
           ? "CPI-adjusted unit prices need stored unit prices and CPI history."
           : id === "rba-unit-price-chart"
             ? "RBA-rate-adjusted unit prices need stored unit prices and cash-rate history."
-            : "No chart data in this range.";
+            : id === "cpi-earnings-chart"
+              ? "CPI-adjusted earnings need a stored snapshot, holdings, daily unit prices, and CPI history."
+              : id === "rba-earnings-chart"
+                ? "RBA-adjusted earnings need a stored snapshot, holdings, daily unit prices, and cash-rate history."
+                : "No chart data in this range.";
     return `
       <figure class="chart" id="${id}">
         <figcaption>${escapeHtml(title)}</figcaption>
@@ -564,8 +611,8 @@ function renderChart(
   const yFor = (amount: string): number => PAD.top + ((max - plotNumber(amount)) / span) * innerHeight;
   const zeroY = yFor(includeZero ? "0" : minAmount);
   const barSeries = series.filter((item) => item.kind === "bar" && item.points.length > 0);
-  const marks = series.map((item) => drawSeries(item, dates, xFor, yFor, zeroY, innerWidth, barSeries)).join("");
-  const trendMarks = trends.map((trend) => drawTrend(trend, trendSwatch, xFor, yFor)).join("");
+  const marks = series.map((item) => drawSeries(item, dates, xFor, yFor, zeroY, innerWidth, barSeries, format)).join("");
+  const trendMarks = trends.map((trend) => drawTrend(trend, trendSwatch, xFor, yFor, format)).join("");
   const labelledDates = axisDates(dates);
   const xLabels = labelledDates
     .map((date) => {
@@ -582,7 +629,7 @@ function renderChart(
       ),
     ...trends.map(
       (trend) =>
-        `<span class="chart-legend-item"><i class="trend ${trendSwatch}"></i>${escapeHtml(trend.name)} trend ${escapeHtml(trend.annualRatePercent)}% p.a.</span>`,
+        `<span class="chart-legend-item"><i class="trend ${trendSwatch}"></i>${escapeHtml(trendLegend(trend))}</span>`,
     ),
   ].join("");
   return `
@@ -593,8 +640,8 @@ function renderChart(
       <svg viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="${escapeHtml(title)}">
         <line class="chart-axis" x1="${PAD.left}" y1="${PAD.top}" x2="${PAD.left}" y2="${HEIGHT - PAD.bottom}"></line>
         <line class="chart-axis" x1="${PAD.left}" y1="${zeroY}" x2="${WIDTH - PAD.right}" y2="${zeroY}"></line>
-        <text x="${PAD.left - 8}" y="${PAD.top + 4}" text-anchor="end">${escapeHtml(formatUnitPrice(maxAmount))}</text>
-        <text x="${PAD.left - 8}" y="${HEIGHT - PAD.bottom}" text-anchor="end">${escapeHtml(formatUnitPrice(minAmount))}</text>
+        <text x="${PAD.left - 8}" y="${PAD.top + 4}" text-anchor="end">${escapeHtml(format(maxAmount))}</text>
+        <text x="${PAD.left - 8}" y="${HEIGHT - PAD.bottom}" text-anchor="end">${escapeHtml(format(minAmount))}</text>
         ${marks}
         ${trendMarks}
         ${xLabels}
@@ -612,6 +659,7 @@ function drawSeries(
   zeroY: number,
   innerWidth: number,
   barSeries: DrawnSeries[],
+  format: (amount: string) => string,
 ): string {
   if (series.points.length === 0) {
     return "";
@@ -631,14 +679,14 @@ function drawSeries(
         const y = yFor(point.amount);
         const top = Math.min(y, zeroY);
         const height = Math.max(1, Math.abs(zeroY - y));
-        return `<rect class="chart-bar ${series.swatch}" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(pointLabel(series.name, point, formatCurrency))}" x="${x}" y="${top}" width="${barWidth}" height="${height}"></rect>`;
+        return `<rect class="chart-bar ${series.swatch}" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(pointLabel(series.name, point, format))}" x="${x}" y="${top}" width="${barWidth}" height="${height}"></rect>`;
       })
       .join("");
   }
   const path = series.points
     .map((point, index) => `${index === 0 ? "M" : "L"} ${xFor(point.date)} ${yFor(point.amount)}`)
     .join(" ");
-  const hits = hitMarks(series.name, series.points, series.swatch, xFor, yFor, formatUnitPrice);
+  const hits = hitMarks(series.name, series.points, series.swatch, xFor, yFor, format);
   const lineClass = series.dashed ? "chart-trend" : "chart-line";
   return `<path class="${lineClass} ${series.swatch}" d="${path}" fill="none" stroke-width="2"></path>${hits}`;
 }
@@ -648,6 +696,7 @@ function drawTrend(
   swatch: string,
   xFor: (date: string) => number,
   yFor: (amount: string) => number,
+  format: (amount: string) => string,
 ): string {
   if (trend.points.length < 2) {
     return "";
@@ -655,8 +704,15 @@ function drawTrend(
   const path = trend.points
     .map((point, index) => `${index === 0 ? "M" : "L"} ${xFor(point.date)} ${yFor(point.amount)}`)
     .join(" ");
-  const hits = hitMarks(`${trend.name} trend`, trend.points, swatch, xFor, yFor, formatUnitPrice);
+  const hits = hitMarks(`${trend.name} trend`, trend.points, swatch, xFor, yFor, format);
   return `<path class="chart-trend ${swatch}" d="${path}" fill="none" stroke-width="2"></path>${hits}`;
+}
+
+function trendLegend(trend: UnitPriceTrend): string {
+  if (!trend.annualRatePercent) {
+    return `${trend.name} trend`;
+  }
+  return `${trend.name} trend ${trend.annualRatePercent}% p.a.`;
 }
 
 function hitMarks(

@@ -65,6 +65,8 @@ When code exists, keep these boundaries.
 | `electron/classify.ts` | Map ART transactions and snapshot deltas onto ledger kinds |
 | `electron/db.ts` | SQLite schema, upserts, migrations |
 | `electron/query.ts` | Range queries and separate view models |
+| `electron/export.ts` | SQLite history export to an Excel workbook or CSV archive |
+| `electron/zip.ts` | Zip writer used by history export |
 | `electron/money.ts` | Decimal-string AUD amounts |
 | `electron/preferences.ts` | Stored light/dark theme preference |
 | `electron/log.ts` | Application log in the user-data directory |
@@ -133,7 +135,7 @@ Collection exists to load ART portal data into SQLite. The owner starts it by si
 
 ## Testing
 
-- `npm test` covers classification, identity, ART payload parsing, money handling, update-release parsing, and SQLite ingest/query logic. These tests must not call ART or GitHub. Update tests use a fixture release feed rather than a hardcoded repository.
+- `npm test` covers classification, identity, ART payload parsing, money handling, history export, update-release parsing, and SQLite ingest/query logic. These tests must not call ART or GitHub. Update tests use a fixture release feed rather than a hardcoded repository.
 - SQLite tests use an in-memory or temporary database with fixture JSON and HTML.
 - Fixture JSON and HTML use fake member numbers, fake names, and round amounts.
 - Classification tests should include at least: employer contribution, contributions tax, admin fee, insurance premium, and a unit-price-only snapshot delta.

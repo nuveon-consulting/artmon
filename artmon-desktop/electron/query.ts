@@ -1,6 +1,15 @@
 import type { ArtmonDb } from "./db.js";
 import { publicHistoryStatus } from "./public-history.js";
-import { contributionEarningsSeries, historyCharts, snapshotView } from "./series.js";
+import {
+  contributionEarningsSeries,
+  cpiAdjustedEarnings,
+  cpiAdjustedEarningsReturnRate,
+  earningsTrend,
+  historyCharts,
+  rbaAdjustedEarnings,
+  rbaAdjustedEarningsReturnRate,
+  snapshotView,
+} from "./series.js";
 import type { HistoryQuery, HistoryView, LoginStep } from "./types.js";
 
 export function defaultRange(today = new Date()): HistoryQuery {
@@ -38,6 +47,16 @@ export function queryHistory(
     snapshot,
     range,
   );
+  charts.cpiAdjustedEarnings = cpiAdjustedEarnings(charts.contributionEarnings.earnings, cpiHistory);
+  const cpiEarningsTrend = earningsTrend({ name: "Earnings", points: charts.cpiAdjustedEarnings });
+  charts.cpiAdjustedEarningsTrends = cpiEarningsTrend
+    ? [{ ...cpiEarningsTrend, annualRatePercent: cpiAdjustedEarningsReturnRate(charts.contributionEarnings, cpiHistory) }]
+    : [];
+  charts.rbaAdjustedEarnings = rbaAdjustedEarnings(charts.contributionEarnings.earnings, cashIndexHistory);
+  const rbaEarningsTrend = earningsTrend({ name: "Earnings", points: charts.rbaAdjustedEarnings });
+  charts.rbaAdjustedEarningsTrends = rbaEarningsTrend
+    ? [{ ...rbaEarningsTrend, annualRatePercent: rbaAdjustedEarningsReturnRate(charts.contributionEarnings, cashIndexHistory) }]
+    : [];
   return {
     snapshot: snapshot ? snapshotView(snapshot) : null,
     snapshotSeries: snapshotSeries.map(snapshotView),

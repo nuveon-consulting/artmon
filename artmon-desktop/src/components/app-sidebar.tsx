@@ -2,6 +2,7 @@ import {
   Banknote,
   ChartLine,
   Database,
+  Download,
   Landmark,
   Receipt,
   Scale,
@@ -32,6 +33,7 @@ const DATA_ICONS = {
   fees: Receipt,
   contributions: Wallet,
   "public-history": Landmark,
+  export: Download,
   collection: TableProperties,
 } as const;
 
@@ -41,6 +43,8 @@ const REPORT_ICONS = {
   "rba-adjusted": Landmark,
   movements: Banknote,
   "contribution-earnings": Wallet,
+  "cpi-adjusted-earnings": Scale,
+  "rba-adjusted-earnings": Landmark,
 } as const;
 
 export function AppSidebar({

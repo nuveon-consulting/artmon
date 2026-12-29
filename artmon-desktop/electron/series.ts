@@ -165,11 +165,107 @@ export function unitPriceTrend(series: NamedChartSeries): UnitPriceTrend | null 
   if (startValue <= 0 || endValue <= 0) {
     return null;
   }
-  const growth = endValue / startValue;
-  const periodRate = growth - 1;
-  const annualRate = growth ** (365.25 / spanDays) - 1;
+  return trendFromFit(series.name, points, origin, spanDays, fit, startValue, endValue);
+}
+
+export function earningsTrend(series: NamedChartSeries): UnitPriceTrend | null {
+  const points = series.points;
+  if (points.length < 2) {
+    return null;
+  }
+  const origin = points[0].date;
+  const lastDate = points[points.length - 1].date;
+  const spanDays = daysBetween(origin, lastDate);
+  if (spanDays <= 0) {
+    return null;
+  }
+  const samples = points.map((point) => ({
+    x: daysBetween(origin, point.date),
+    y: plotAmount(point.amount),
+  }));
+  const fit = linearFit(samples);
+  if (!fit) {
+    return null;
+  }
   return {
     name: series.name,
+    points: points.map((point) => ({
+      date: point.date,
+      amount: cents(amountFromFit(fit.intercept + fit.slope * daysBetween(origin, point.date))),
+    })),
+    periodRatePercent: "",
+    annualRatePercent: "",
+  };
+}
+
+export function cpiAdjustedEarningsReturnRate(chart: ContributionEarningsChart, cpiHistory: CpiPoint[]): string {
+  return adjustedInvestmentReturnRate(chart, (date) => cpiOnOrBefore(cpiHistory, date)?.indexValue ?? "");
+}
+
+export function rbaAdjustedEarningsReturnRate(
+  chart: ContributionEarningsChart,
+  cashIndexHistory: CashIndexPoint[],
+): string {
+  return adjustedInvestmentReturnRate(chart, (date) => cashIndexOnOrBefore(cashIndexHistory, date)?.indexValue ?? "");
+}
+
+function adjustedInvestmentReturnRate(
+  chart: ContributionEarningsChart,
+  indexOn: (date: string) => string,
+): string {
+  const earnings = chart.earnings;
+  const total = chart.total;
+  if (earnings.length < 2 || earnings.length !== total.length) {
+    return "";
+  }
+  const startDate = earnings[0].date;
+  const endDate = earnings[earnings.length - 1].date;
+  const spanDays = daysBetween(startDate, endDate);
+  const startIndex = indexOn(startDate);
+  const endIndex = indexOn(endDate);
+  if (spanDays <= 0 || !startIndex || !endIndex) {
+    return "";
+  }
+  let growth = "1";
+  for (let index = 1; index < earnings.length; index += 1) {
+    const previousValue = total[index - 1]?.amount ?? "";
+    if (!previousValue || previousValue === "0" || previousValue.startsWith("-")) {
+      continue;
+    }
+    try {
+      const dailyEarnings = subtractMoney(earnings[index].amount, earnings[index - 1].amount);
+      const dailyReturn = divideMoney(dailyEarnings, previousValue, 8);
+      growth = multiplyMoney(growth, addMoney("1", dailyReturn));
+    } catch {
+      return "";
+    }
+  }
+  try {
+    const adjustedGrowth = plotAmount(divideMoney(multiplyMoney(growth, startIndex), endIndex, 8));
+    if (!Number.isFinite(adjustedGrowth) || adjustedGrowth <= 0) {
+      return "";
+    }
+    return formatPercent(adjustedGrowth ** (365.25 / spanDays) - 1);
+  } catch {
+    return "";
+  }
+}
+
+function trendFromFit(
+  name: string,
+  points: ChartPoint[],
+  origin: string,
+  spanDays: number,
+  fit: { slope: number; intercept: number },
+  startValue: number,
+  endValue: number,
+  rateSpanDays = spanDays,
+): UnitPriceTrend {
+  const growth = endValue / startValue;
+  const periodRate = growth - 1;
+  const annualRate = growth ** (365.25 / rateSpanDays) - 1;
+  return {
+    name,
     points: points.map((point) => ({
       date: point.date,
       amount: amountFromFit(fit.intercept + fit.slope * daysBetween(origin, point.date)),
@@ -209,6 +305,10 @@ export function historyCharts(
     contributions: dailyTotals(contributions.filter((row) => row.kind === "contribution")),
     tax: dailyTotals(contributions.filter((row) => row.kind === "tax")),
     contributionEarnings: emptyContributionEarnings(),
+    cpiAdjustedEarnings: [],
+    cpiAdjustedEarningsTrends: [],
+    rbaAdjustedEarnings: [],
+    rbaAdjustedEarningsTrends: [],
   };
 }
 
@@ -318,6 +418,87 @@ export function contributionEarningsSeries(
     });
   }
   return { contributions, earnings, stacked, prior, total };
+}
+
+export function cpiAdjustedEarnings(earnings: ChartPoint[], cpiHistory: CpiPoint[]): ChartPoint[] {
+  const current = latestCpi(cpiHistory);
+  if (!current) {
+    return [];
+  }
+  return adjustEarnings(earnings, (date) => {
+    const historic = cpiOnOrBefore(cpiHistory, date);
+    if (!historic) {
+      return null;
+    }
+    return {
+      currentIndex: current.indexValue,
+      historicIndex: historic.indexValue,
+      historicLabel: `CPI ${historic.indexValue} on ${historic.date}`,
+      currentLabel: `Current CPI ${current.indexValue} on ${current.date}`,
+      kind: "CPI-adjusted",
+    };
+  });
+}
+
+export function rbaAdjustedEarnings(earnings: ChartPoint[], cashIndexHistory: CashIndexPoint[]): ChartPoint[] {
+  const current = latestCashIndex(cashIndexHistory);
+  if (!current) {
+    return [];
+  }
+  return adjustEarnings(earnings, (date) => {
+    const historic = cashIndexOnOrBefore(cashIndexHistory, date);
+    if (!historic) {
+      return null;
+    }
+    return {
+      currentIndex: current.indexValue,
+      historicIndex: historic.indexValue,
+      historicLabel: `Cash rate index ${historic.indexValue} on ${historic.date}`,
+      currentLabel: `Current cash rate index ${current.indexValue} on ${current.date}`,
+      kind: "RBA-adjusted",
+    };
+  });
+}
+
+interface EarningsAdjustment {
+  currentIndex: string;
+  historicIndex: string;
+  historicLabel: string;
+  currentLabel: string;
+  kind: string;
+}
+
+function adjustEarnings(
+  earnings: ChartPoint[],
+  adjustmentOn: (date: string) => EarningsAdjustment | null,
+): ChartPoint[] {
+  const adjusted: ChartPoint[] = [];
+  for (const point of earnings) {
+    const adjustment = adjustmentOn(point.date);
+    if (!adjustment) {
+      continue;
+    }
+    try {
+      const amount = restateAmount(point.amount, adjustment.currentIndex, adjustment.historicIndex);
+      adjusted.push({
+        date: point.date,
+        amount,
+        hover: [
+          `Earnings ${adjustment.kind}: ${amount} AUD`,
+          `Earnings: ${point.amount} AUD`,
+          adjustment.historicLabel,
+          adjustment.currentLabel,
+        ].join("\n"),
+      });
+    } catch {
+      continue;
+    }
+  }
+  return adjusted;
+}
+
+function restateAmount(amount: string, currentIndex: string, historicIndex: string): string {
+  return cents(divideMoney(multiplyMoney(amount, currentIndex), historicIndex));
 }
 
 function dailyContributionTotals(contributionRows: LedgerRow[]): Map<string, string> {

@@ -101,6 +101,23 @@ export interface HistoryQuery {
   toDate: string;
 }
 
+export type ExportFormat = "xlsx" | "csv";
+
+export interface ExportRequest {
+  format: ExportFormat;
+  fromDate: string;
+  toDate: string;
+}
+
+export interface ExportResult {
+  canceled: boolean;
+  format: ExportFormat | "";
+  fileName: string;
+  tableCount: number;
+  rowCount: number;
+  error: string;
+}
+
 export interface SnapshotView {
   capturedAt: string;
   accountBalance: string;
@@ -192,6 +209,10 @@ export interface HistoryCharts {
   contributions: ChartPoint[];
   tax: ChartPoint[];
   contributionEarnings: ContributionEarningsChart;
+  cpiAdjustedEarnings: ChartPoint[];
+  cpiAdjustedEarningsTrends: UnitPriceTrend[];
+  rbaAdjustedEarnings: ChartPoint[];
+  rbaAdjustedEarningsTrends: UnitPriceTrend[];
 }
 
 export interface HistoryView {
