@@ -19,6 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatCurrency, formatUnitPrice } from "@/lib/currency";
 import { RangeForm } from "./range-form";
 
 export function DataPageView({
@@ -83,11 +84,11 @@ function SnapshotPage({ view }: { view: HistoryView }) {
   return (
     <div className="grid gap-4">
       <div className="grid gap-4 md:grid-cols-3">
-        <SummaryCard label="Balance" value={`${view.snapshot.accountBalance} AUD`} detail={`As at ${view.snapshot.balanceDate}`} />
+        <SummaryCard label="Balance" value={formatCurrency(view.snapshot.accountBalance)} detail={`As at ${view.snapshot.balanceDate}`} />
         <SummaryCard label="Unit prices" value={view.snapshot.unitPriceDate} detail="Latest declared unit-price date" />
         <SummaryCard
           label="Investment earnings"
-          value={`${view.snapshot.investmentEarnings} AUD`}
+          value={formatCurrency(view.snapshot.investmentEarnings)}
           detail="ART reported earnings for the current period"
         />
       </div>
@@ -112,8 +113,8 @@ function SnapshotPage({ view }: { view: HistoryView }) {
                 <TableRow key={holding.optionCode || holding.optionName}>
                   <TableCell>{holding.optionName}</TableCell>
                   <TableCell>{holding.units}</TableCell>
-                  <TableCell>{holding.unitPrice}</TableCell>
-                  <TableCell>{holding.value}</TableCell>
+                  <TableCell>{formatUnitPrice(holding.unitPrice)}</TableCell>
+                  <TableCell>{formatCurrency(holding.value)}</TableCell>
                   <TableCell>{holding.allocation}</TableCell>
                 </TableRow>
               ))}
@@ -182,8 +183,8 @@ function LedgerPage({
                   <TableRow key={row.id}>
                     <TableCell>{row.effectiveDate}</TableCell>
                     <TableCell>{row.subtype}</TableCell>
-                    <TableCell className="whitespace-normal">{row.description}</TableCell>
-                    <TableCell className="text-right">{row.amount}</TableCell>
+                    <TableCell className="whitespace-normal">{formatLedgerDescription(row)}</TableCell>
+                    <TableCell className="text-right">{formatLedgerAmount(row)}</TableCell>
                   </TableRow>
                 ))
               )}
@@ -320,7 +321,7 @@ function CollectionPage({
                   <TableRow key={row.id}>
                     <TableCell>{row.effectiveDate}</TableCell>
                     <TableCell className="whitespace-normal">{row.description}</TableCell>
-                    <TableCell className="text-right">{row.amount}</TableCell>
+                    <TableCell className="text-right">{formatCurrency(row.amount)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -330,6 +331,19 @@ function CollectionPage({
       ) : null}
     </div>
   );
+}
+
+function formatLedgerAmount(row: LedgerRow): string {
+  if (row.subtype === "unit_price_open") {
+    return formatUnitPrice(row.amount);
+  }
+  return formatCurrency(row.amount);
+}
+
+function formatLedgerDescription(row: LedgerRow): string {
+  return row.description.replace(/ unit price (-?\d+(?:\.\d+)?)$/, (_match, amount: string) => {
+    return ` unit price ${formatUnitPrice(amount)}`;
+  });
 }
 
 function coverageLine(label: string, coverage: SeriesCoverage | null): string {

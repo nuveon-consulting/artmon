@@ -1,4 +1,5 @@
 import type { ChartPoint, HistoryCharts, UnitPriceTrend } from "../../electron/types.js";
+import { formatAudMentions, formatCurrency, formatUnitPrice } from "../lib/currency";
 
 interface DrawnSeries {
   name: string;
@@ -10,7 +11,7 @@ interface DrawnSeries {
 
 const WIDTH = 760;
 const HEIGHT = 240;
-const PAD = { top: 20, right: 56, bottom: 44, left: 104 };
+const PAD = { top: 20, right: 56, bottom: 44, left: 128 };
 const X_INSET = 16;
 const SWATCHES = ["swatch-a", "swatch-b", "swatch-c", "swatch-d"];
 
@@ -106,7 +107,7 @@ function renderMovementsChart(charts: HistoryCharts): string {
     `;
   }
   const width = WIDTH;
-  const pad = { top: 10, right: 20, bottom: 42, left: 88 };
+  const pad = { top: 10, right: 20, bottom: 42, left: 112 };
   const panelHeight = 112;
   const panelGap = 22;
   const height = pad.top + visible.length * panelHeight + (visible.length - 1) * panelGap + pad.bottom;
@@ -338,16 +339,14 @@ function niceTickWithin(limit: number): number {
 }
 
 function formatAxisMoney(value: number): string {
-  const absolute = Math.abs(value);
-  const digits = absolute >= 100 ? 0 : absolute >= 10 ? 0 : absolute === 0 ? 0 : 1;
-  const formatted = absolute.toLocaleString("en-AU", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: digits,
-  });
-  if (value < 0) {
-    return `-$${formatted}`;
+  return formatCurrency(tickAmount(value));
+}
+
+function tickAmount(value: number): string {
+  if (!Number.isFinite(value)) {
+    return "0";
   }
-  return `$${formatted}`;
+  return String(value);
 }
 
 function formatMonthLabel(date: string, showYear: boolean): string {
@@ -460,8 +459,8 @@ function renderChart(
       <svg viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="${escapeHtml(title)}">
         <line class="chart-axis" x1="${PAD.left}" y1="${PAD.top}" x2="${PAD.left}" y2="${HEIGHT - PAD.bottom}"></line>
         <line class="chart-axis" x1="${PAD.left}" y1="${zeroY}" x2="${WIDTH - PAD.right}" y2="${zeroY}"></line>
-        <text x="${PAD.left - 8}" y="${PAD.top + 4}" text-anchor="end">${escapeHtml(maxAmount)}</text>
-        <text x="${PAD.left - 8}" y="${HEIGHT - PAD.bottom}" text-anchor="end">${escapeHtml(minAmount)}</text>
+        <text x="${PAD.left - 8}" y="${PAD.top + 4}" text-anchor="end">${escapeHtml(formatUnitPrice(maxAmount))}</text>
+        <text x="${PAD.left - 8}" y="${HEIGHT - PAD.bottom}" text-anchor="end">${escapeHtml(formatUnitPrice(minAmount))}</text>
         ${marks}
         ${trendMarks}
         ${xLabels}
@@ -498,14 +497,14 @@ function drawSeries(
         const y = yFor(point.amount);
         const top = Math.min(y, zeroY);
         const height = Math.max(1, Math.abs(zeroY - y));
-        return `<rect class="chart-bar ${series.swatch}" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(pointLabel(series.name, point))}" x="${x}" y="${top}" width="${barWidth}" height="${height}"></rect>`;
+        return `<rect class="chart-bar ${series.swatch}" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(pointLabel(series.name, point, formatCurrency))}" x="${x}" y="${top}" width="${barWidth}" height="${height}"></rect>`;
       })
       .join("");
   }
   const path = series.points
     .map((point, index) => `${index === 0 ? "M" : "L"} ${xFor(point.date)} ${yFor(point.amount)}`)
     .join(" ");
-  const hits = hitMarks(series.name, series.points, series.swatch, xFor, yFor);
+  const hits = hitMarks(series.name, series.points, series.swatch, xFor, yFor, formatUnitPrice);
   const lineClass = series.dashed ? "chart-trend" : "chart-line";
   return `<path class="${lineClass} ${series.swatch}" d="${path}" fill="none" stroke-width="2"></path>${hits}`;
 }
@@ -522,7 +521,7 @@ function drawTrend(
   const path = trend.points
     .map((point, index) => `${index === 0 ? "M" : "L"} ${xFor(point.date)} ${yFor(point.amount)}`)
     .join(" ");
-  const hits = hitMarks(`${trend.name} trend`, trend.points, swatch, xFor, yFor);
+  const hits = hitMarks(`${trend.name} trend`, trend.points, swatch, xFor, yFor, formatUnitPrice);
   return `<path class="chart-trend ${swatch}" d="${path}" fill="none" stroke-width="2"></path>${hits}`;
 }
 
@@ -532,11 +531,12 @@ function hitMarks(
   swatch: string,
   xFor: (date: string) => number,
   yFor: (amount: string) => number,
+  format: (amount: string) => string,
 ): string {
   return points
     .map(
       (point) =>
-        `<circle class="chart-hit ${swatch}" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(pointLabel(seriesName, point))}" cx="${xFor(point.date)}" cy="${yFor(point.amount)}" r="4"></circle>`,
+        `<circle class="chart-hit ${swatch}" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(pointLabel(seriesName, point, format))}" cx="${xFor(point.date)}" cy="${yFor(point.amount)}" r="4"></circle>`,
     )
     .join("");
 }
@@ -618,8 +618,15 @@ function axisDates(dates: string[]): string[] {
   return [dates[0], dates[Math.floor(dates.length / 2)], dates[dates.length - 1]];
 }
 
-function pointLabel(seriesName: string, point: ChartPoint): string {
-  return point.hover || `${seriesName}: ${point.amount} AUD`;
+function pointLabel(
+  seriesName: string,
+  point: ChartPoint,
+  format: (amount: string) => string = formatCurrency,
+): string {
+  if (point.hover) {
+    return formatAudMentions(point.hover, format);
+  }
+  return `${seriesName}: ${format(point.amount)}`;
 }
 
 function minString(amounts: string[]): string {
