@@ -114,7 +114,7 @@ Use the **Debug artmon** run profile to launch a local debug session. That profi
 
 ## Packaged builds
 
-GitHub Actions builds installable Electron artifacts for macOS on Apple Silicon (`.dmg`, `arm64`) and Windows (NSIS `.exe`, `x64`). Successful `master` and `main` builds are published to [GitHub Releases](https://github.com/nuveon-consulting/artmon/releases/latest). Mac CI builds are signed with the Developer ID Application certificate stored in the repository Actions secrets `MAC_CSC_LINK` and `MAC_CSC_KEY_PASSWORD`. Windows CI builds are unsigned.
+GitHub Actions builds installable Electron artifacts for macOS on Apple Silicon (`.dmg`, `arm64`) and Windows (NSIS `.exe`, `x64`). Successful `master` and `main` builds are published to [GitHub Releases](https://github.com/nuveon-consulting/artmon/releases/latest). Mac CI builds are signed with the Developer ID Application certificate stored in the repository Actions secrets `MAC_CSC_LINK` and `MAC_CSC_KEY_PASSWORD`. Windows CI builds are signed with the Authenticode certificate stored in the repository Actions secrets `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD`.
 
 GitVersion calculates the build version from git history and release tags. The release pipeline stamps the packaged GitHub Release URL from the repository Actions variables `RELEASE_SERVER_URL` and `RELEASE_REPOSITORY`. A packaged app checks that URL for a newer version on launch, every 30 minutes while it is running, and when the window is focused. It verifies `SHA256SUMS` and can install the update. Unpackaged `npm start` builds do not check for updates.
 
@@ -125,6 +125,8 @@ cd artmon-desktop
 npm run pack:mac    # Apple Silicon Mac
 npm run pack:win    # Windows x64, from a Windows machine
 ```
+
+A local Windows pack signs when `WIN_CSC_LINK` points at the Authenticode `.pfx` and `WIN_CSC_KEY_PASSWORD` is that file’s password. Keep the certificate and password out of git.
 
 Packaged output is written to `artmon-desktop/release/`. SQLite stays in the Electron user-data directory, outside the app bundle.
 
