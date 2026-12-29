@@ -14,6 +14,8 @@ extraResources:
     to: icon.png
   - from: build/icon-win.png
     to: icon-win.png
+  - from: build/update-feed.json
+    to: update-feed.json
 asar: true
 asarUnpack:
   - node_modules/better-sqlite3/**/*

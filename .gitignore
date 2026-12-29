@@ -43,6 +43,7 @@ yarn-error.log*
 out/
 release/
 artmon-desktop/release/
+artmon-desktop/build/update-feed.json
 *.asar
 
 # OS and editor files

@@ -89,6 +89,12 @@ jobs:
       - name: Compile the app
         run: npm run build
 
+      - name: Stamp the GitHub Release feed
+        env:
+          ARTMON_RELEASE_SERVER_URL: ${{ vars.RELEASE_SERVER_URL || github.server_url }}
+          ARTMON_RELEASE_REPOSITORY: ${{ vars.RELEASE_REPOSITORY || github.repository }}
+        run: node scripts/write-update-feed.js
+
       - name: Package the app
         run: npx electron-builder ${{ matrix.builder_args }} --publish never
         env:
@@ -114,6 +120,11 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+
+      - name: Write SHA-256 checksums
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS
 
       - name: Publish release
         uses: softprops/action-gh-release@v3

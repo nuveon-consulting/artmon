@@ -8,7 +8,7 @@ import { isThemePreference, readThemePreference, writeThemePreference } from "./
 import { refreshPublicMarketHistory } from "./public-history.js";
 import { defaultRange, queryHistory } from "./query.js";
 import type { HistoryQuery, ResolvedTheme, ThemePreference, ThemeState, UpdateStatus } from "./types.js";
-import { AppUpdater, RELEASES_PAGE_URL } from "./update.js";
+import { AppUpdater, UPDATE_FEED_FILE, configureUpdateFeed, readUpdateFeedFile, releasesPageUrl } from "./update.js";
 
 let db: ArtmonDb | null = null;
 let auth: AuthSession | null = null;
@@ -191,7 +191,7 @@ function registerIpc(): void {
   ipcMain.handle("artmon:install-update", async () => currentUpdater().install());
   ipcMain.handle("artmon:dismiss-update", async () => currentUpdater().dismiss());
   ipcMain.handle("artmon:open-releases", async () => {
-    await shell.openExternal(RELEASES_PAGE_URL);
+    await shell.openExternal(releasesPageUrl());
   });
   ipcMain.handle("artmon:theme-state", async () => currentThemeState());
   ipcMain.on("artmon:theme-state-sync", (event) => {
@@ -209,11 +209,18 @@ function registerIpc(): void {
   });
 }
 
+function packagedUpdateFeedPath(): string {
+  return path.join(process.resourcesPath, UPDATE_FEED_FILE);
+}
+
 app.whenReady().then(() => {
   db = new ArtmonDb(databasePath());
   auth = new AuthSession(db);
   applyDockIcon();
   applyThemePreference(readThemePreference(preferencesPath()));
+  if (app.isPackaged) {
+    configureUpdateFeed(readUpdateFeedFile(packagedUpdateFeedPath()));
+  }
   nativeTheme.on("updated", () => {
     syncWindowBackgrounds();
     broadcastTheme(currentThemeState());

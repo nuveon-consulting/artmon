@@ -5,18 +5,80 @@ import path from "node:path";
 import test from "node:test";
 import {
   compareVersions,
+  configureUpdateFeed,
+  fetchSha256Sums,
   findAvailableUpdate,
   isAllowedDownloadUrl,
   isNewerVersion,
-  parseLatestRelease,
-  parseSha256Digest,
+  parseSha256Sums,
+  parseUpdateFeed,
+  readUpdateFeedFile,
+  releaseDownloadUrl,
+  releasesPageUrl,
   selectUpdateAsset,
   updateAssetName,
+  versionFromReleaseUrl,
 } from "../electron/update.js";
 
-const release = JSON.parse(
-  fs.readFileSync(path.join(__dirname, "fixtures", "github-latest-release.json"), "utf8"),
-) as unknown;
+const checksums = fs.readFileSync(path.join(__dirname, "fixtures", "SHA256SUMS"), "utf8");
+const fixtureFeed = readUpdateFeedFile(path.join(__dirname, "fixtures", "update-feed.json"));
+configureUpdateFeed(fixtureFeed);
+
+function fixtureFetch(url: string): Promise<{
+  ok: boolean;
+  status: number;
+  url: string;
+  headers: { get: (name: string) => string | null };
+  text: () => Promise<string>;
+  body: null;
+}> {
+  if (url === fixtureFeed.releasesUrl) {
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      url: `${fixtureFeed.serverUrl}/${fixtureFeed.repository}/releases/tag/v0.2.0-3`,
+      headers: { get: () => null },
+      text: async () => "artmon 0.2.0-3",
+      body: null,
+    });
+  }
+  if (url === `${fixtureFeed.serverUrl}/${fixtureFeed.repository}/releases/download/v0.2.0-3/SHA256SUMS`) {
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      url,
+      headers: { get: () => null },
+      text: async () => checksums,
+      body: null,
+    });
+  }
+  return Promise.resolve({
+    ok: false,
+    status: 404,
+    url,
+    headers: { get: () => null },
+    text: async () => "",
+    body: null,
+  });
+}
+
+test("reads the packaged GitHub Release feed", () => {
+  assert.deepEqual(fixtureFeed, {
+    serverUrl: "https://github.com",
+    repository: "example-owner/artmon-fixture",
+    releasesUrl: "https://github.com/example-owner/artmon-fixture/releases/latest",
+  });
+  assert.equal(releasesPageUrl(), fixtureFeed.releasesUrl);
+  assert.throws(
+    () =>
+      parseUpdateFeed({
+        serverUrl: "https://github.com",
+        repository: "example-owner/artmon-fixture",
+        releasesUrl: "https://github.com/other-owner/artmon/releases/latest",
+      }),
+    /does not match/,
+  );
+});
 
 test("compares GitVersion continuous-delivery versions numerically", () => {
   assert.equal(compareVersions("0.1.0-9", "0.1.0-14") < 0, true);
@@ -27,17 +89,21 @@ test("compares GitVersion continuous-delivery versions numerically", () => {
   assert.equal(isNewerVersion("0.2.0-1", "0.1.0"), true);
 });
 
-test("parses a GitHub latest release and ignores unexpected assets", () => {
-  const parsed = parseLatestRelease(release);
-  assert.equal(parsed.version, "0.2.0-3");
-  assert.equal(parsed.assets.length, 4);
-  assert.equal(parsed.assets[0]?.name, "artmon-0.2.0-3-mac-arm64.zip");
-  assert.equal(parsed.assets[0]?.sha256, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+test("reads the latest version from the GitHub release tag URL", () => {
+  assert.equal(
+    versionFromReleaseUrl(`${fixtureFeed.serverUrl}/${fixtureFeed.repository}/releases/tag/v0.2.0-3`),
+    "0.2.0-3",
+  );
+  assert.throws(() => versionFromReleaseUrl("https://example.invalid/releases/tag/v0.2.0-3"), /GitHub release page/);
 });
 
-test("selects the packaged update asset for macOS and Windows", () => {
-  const parsed = parseLatestRelease(release);
-  assert.equal(selectUpdateAsset(parsed, "darwin", "arm64", "/Applications/artmon.app/Contents/MacOS/artmon").name, "artmon-0.2.0-3-mac-arm64.zip");
+test("parses SHA256SUMS and selects the packaged update asset", () => {
+  const sums = parseSha256Sums(checksums);
+  assert.equal(sums.get("artmon-0.2.0-3-mac-arm64.zip"), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  assert.equal(
+    selectUpdateAsset("0.2.0-3", "darwin", "arm64", "/Applications/artmon.app/Contents/MacOS/artmon").name,
+    "artmon-0.2.0-3-mac-arm64.zip",
+  );
   assert.equal(
     updateAssetName("0.2.0-3", "win32", "x64", path.join("C:", "artmon", "artmon.exe")),
     "artmon-0.2.0-3-win-x64.zip",
@@ -48,33 +114,32 @@ test("selects the packaged update asset for macOS and Windows", () => {
 });
 
 test("rejects download URLs that are not artmon GitHub release assets", () => {
-  assert.equal(
-    isAllowedDownloadUrl("https://github.com/nuveon-consulting/artmon/releases/download/v0.2.0-3/artmon-0.2.0-3-mac-arm64.zip"),
-    true,
-  );
+  assert.equal(isAllowedDownloadUrl(releaseDownloadUrl("0.2.0-3", "artmon-0.2.0-3-mac-arm64.zip")), true);
   assert.equal(isAllowedDownloadUrl("https://example.invalid/artmon.zip"), false);
-  assert.throws(() => parseSha256Digest("sha1:abcd"), /SHA-256/);
+  assert.throws(() => parseSha256Sums("not-a-checksum"), /SHA256SUMS/);
 });
 
-test("finds a newer release from fixture JSON without calling GitHub", async () => {
-  const target = await findAvailableUpdate("0.2.0-2", "darwin", "arm64", "/Applications/artmon.app/Contents/MacOS/artmon", async () => ({
-    ok: true,
-    status: 200,
-    headers: { get: () => null },
-    text: async () => JSON.stringify(release),
-    body: null,
-  }));
+test("finds a newer release from fixture pages without calling GitHub", async () => {
+  const target = await findAvailableUpdate(
+    "0.2.0-2",
+    "darwin",
+    "arm64",
+    "/Applications/artmon.app/Contents/MacOS/artmon",
+    fixtureFetch,
+  );
   assert.equal(target?.version, "0.2.0-3");
   assert.equal(target?.asset.name, "artmon-0.2.0-3-mac-arm64.zip");
+  const sums = await fetchSha256Sums("0.2.0-3", fixtureFetch);
+  assert.equal(sums.get("artmon-0.2.0-3-mac-arm64.zip"), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 });
 
 test("returns no update when the installed version is current", async () => {
-  const target = await findAvailableUpdate("0.2.0-3", "darwin", "arm64", "/Applications/artmon.app/Contents/MacOS/artmon", async () => ({
-    ok: true,
-    status: 200,
-    headers: { get: () => null },
-    text: async () => JSON.stringify(release),
-    body: null,
-  }));
+  const target = await findAvailableUpdate(
+    "0.2.0-3",
+    "darwin",
+    "arm64",
+    "/Applications/artmon.app/Contents/MacOS/artmon",
+    fixtureFetch,
+  );
   assert.equal(target, null);
 });

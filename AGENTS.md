@@ -68,7 +68,7 @@ When code exists, keep these boundaries.
 | `electron/money.ts` | Decimal-string AUD amounts |
 | `electron/preferences.ts` | Stored light/dark theme preference |
 | `electron/icon.ts` | App icon path and macOS Dock icon |
-| `electron/update.ts` | GitHub Release check, download, digest verification, and install |
+| `electron/update.ts` | GitHub Release check, download, digest verification, and install. Packaged builds read the release URL stamped from the repository Actions variables `RELEASE_SERVER_URL` and `RELEASE_REPOSITORY`. |
 | `src/views/` | Data pages, report charts, and login status |
 
 `electron/main.ts` wires IPC to these modules. It does not contain portal URLs, classification rules, or SQL. After ingest, views query SQLite.
@@ -131,7 +131,7 @@ Collection exists to load ART portal data into SQLite. The owner starts it by si
 
 ## Testing
 
-- `npm test` covers classification, identity, ART payload parsing, money handling, update-release parsing, and SQLite ingest/query logic. These tests must not call ART or GitHub.
+- `npm test` covers classification, identity, ART payload parsing, money handling, update-release parsing, and SQLite ingest/query logic. These tests must not call ART or GitHub. Update tests use a fixture release feed rather than a hardcoded repository.
 - SQLite tests use an in-memory or temporary database with fixture JSON and HTML.
 - Fixture JSON and HTML use fake member numbers, fake names, and round amounts.
 - Classification tests should include at least: employer contribution, contributions tax, admin fee, insurance premium, and a unit-price-only snapshot delta.

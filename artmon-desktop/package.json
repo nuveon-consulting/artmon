@@ -1,6 +1,6 @@
 {
   "name": "artmon-desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Local ART super monitor",
   "author": "Nuveon Consulting",
@@ -12,9 +12,9 @@
     "pretest": "npm rebuild better-sqlite3",
     "test": "tsc -p tsconfig.test.json && node scripts/copy-fixtures.js && node --test dist-test/tests/*.test.js",
     "rebuild": "npx @electron/rebuild -f -w better-sqlite3",
-    "pack": "npm run build && electron-builder --publish never",
-    "pack:mac": "npm run build && electron-builder --mac --arm64 --publish never",
-    "pack:win": "npm run build && electron-builder --win --x64 --publish never"
+    "pack": "npm run build && node scripts/write-update-feed.js && electron-builder --publish never",
+    "pack:mac": "npm run build && node scripts/write-update-feed.js && electron-builder --mac --arm64 --publish never",
+    "pack:win": "npm run build && node scripts/write-update-feed.js && electron-builder --win --x64 --publish never"
   },
   "engines": {
     "node": ">=22"

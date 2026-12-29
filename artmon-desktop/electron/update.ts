@@ -5,16 +5,21 @@ import os from "node:os";
 import path from "node:path";
 import type { UpdateStatus } from "./types.js";
 
-export const GITHUB_OWNER = "nuveon-consulting";
-export const GITHUB_REPO = "artmon";
-export const RELEASES_PAGE_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 export const CHECKSUMS_FILE = "SHA256SUMS";
+export const UPDATE_FEED_FILE = "update-feed.json";
 
-const DOWNLOAD_PREFIX = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/`;
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20000;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 const PRODUCT_NAME = "artmon";
+
+let configuredFeed: UpdateFeed | null = null;
+
+export interface UpdateFeed {
+  serverUrl: string;
+  repository: string;
+  releasesUrl: string;
+}
 
 export interface ReleaseAsset {
   name: string;
@@ -120,22 +125,70 @@ export function isNewerVersion(latest: string, current: string): boolean {
   return compareVersions(latest, current) > 0;
 }
 
+export function parseUpdateFeed(value: unknown): UpdateFeed {
+  if (!value || typeof value !== "object") {
+    throw new Error("Update feed must be a JSON object");
+  }
+  const record = value as Record<string, unknown>;
+  const serverUrl = normalizeServerUrl(readFeedString(record.serverUrl, "serverUrl"));
+  const repository = normalizeRepository(readFeedString(record.repository, "repository"));
+  const releasesUrl = `${serverUrl}/${repository}/releases/latest`;
+  const configuredReleasesUrl = readFeedString(record.releasesUrl, "releasesUrl");
+  if (configuredReleasesUrl !== releasesUrl) {
+    throw new Error("Update feed releasesUrl does not match the configured GitHub repository");
+  }
+  return { serverUrl, repository, releasesUrl };
+}
+
+export function configureUpdateFeed(feed: UpdateFeed): void {
+  configuredFeed = parseUpdateFeed(feed);
+}
+
+export function currentUpdateFeed(): UpdateFeed {
+  if (!configuredFeed) {
+    throw new Error("Packaged artmon is missing the GitHub Release feed");
+  }
+  return configuredFeed;
+}
+
+export function readUpdateFeedFile(filePath: string): UpdateFeed {
+  let text: string;
+  try {
+    text = fs.readFileSync(filePath, "utf8");
+  } catch {
+    throw new Error("Packaged artmon is missing the GitHub Release feed");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    throw new Error("GitHub Release feed was not valid JSON");
+  }
+  return parseUpdateFeed(parsed);
+}
+
+export function releasesPageUrl(): string {
+  return currentUpdateFeed().releasesUrl;
+}
+
 export function isAllowedDownloadUrl(url: string): boolean {
-  return url.startsWith(DOWNLOAD_PREFIX);
+  return url.startsWith(downloadPrefix());
 }
 
 export function versionFromReleaseUrl(url: string): string {
+  const feed = currentUpdateFeed();
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
     throw new Error("Latest release URL was not a GitHub release page");
   }
-  if (parsed.protocol !== "https:" || parsed.hostname !== "github.com") {
+  const expected = new URL(feed.serverUrl);
+  if (parsed.protocol !== "https:" || parsed.hostname !== expected.hostname) {
     throw new Error("Latest release URL was not a GitHub release page");
   }
   const match = parsed.pathname.match(
-    new RegExp(`^/${GITHUB_OWNER}/${GITHUB_REPO}/releases/tag/v?([^/]+)$`),
+    new RegExp(`^/${escapeRegExp(feed.repository)}/releases/tag/v?([^/]+)$`),
   );
   if (!match || !parseVersion(match[1])) {
     throw new Error("Latest GitHub release tag was not a version");
@@ -144,7 +197,7 @@ export function versionFromReleaseUrl(url: string): string {
 }
 
 export function releaseDownloadUrl(version: string, fileName: string): string {
-  return `${DOWNLOAD_PREFIX}v${version}/${fileName}`;
+  return `${downloadPrefix()}v${version}/${fileName}`;
 }
 
 export function parseSha256Sums(text: string): Map<string, string> {
@@ -233,16 +286,24 @@ export function isWindowsNsisInstall(execPath: string): boolean {
 }
 
 export async function fetchLatestVersion(fetchImpl: UpdateFetch = defaultUpdateFetch): Promise<string> {
-  const response = await fetchText(RELEASES_PAGE_URL, fetchImpl, "text/html");
-  return versionFromReleaseUrl(response.url || RELEASES_PAGE_URL);
+  const releasesUrl = releasesPageUrl();
+  const response = await fetchText(releasesUrl, fetchImpl, "text/html");
+  return versionFromReleaseUrl(response.url || releasesUrl);
 }
 
 export async function fetchSha256Sums(
   version: string,
   fetchImpl: UpdateFetch = defaultUpdateFetch,
 ): Promise<Map<string, string>> {
-  const response = await fetchText(releaseDownloadUrl(version, CHECKSUMS_FILE), fetchImpl, "text/plain");
-  return parseSha256Sums(response.text);
+  try {
+    const response = await fetchText(releaseDownloadUrl(version, CHECKSUMS_FILE), fetchImpl, "text/plain");
+    return parseSha256Sums(response.text);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("HTTP 404")) {
+      throw new Error(`GitHub release ${version} is missing SHA256SUMS`);
+    }
+    throw error;
+  }
 }
 
 export async function findAvailableUpdate(
@@ -426,6 +487,9 @@ async function downloadAsset(
   if (!isAllowedDownloadUrl(asset.downloadUrl)) {
     throw new Error("Update download URL was not a GitHub release asset");
   }
+  if (!/^[0-9a-f]{64}$/.test(asset.sha256)) {
+    throw new Error("Update download is missing a SHA-256 checksum");
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), DOWNLOAD_TIMEOUT_MS);
   try {
@@ -439,6 +503,8 @@ async function downloadAsset(
     if (!response.ok || !response.body) {
       throw new Error(`Update download failed with HTTP ${response.status}`);
     }
+    const headerSize = Number(response.headers.get("content-length") || "0");
+    const totalBytes = asset.size || (Number.isFinite(headerSize) ? headerSize : 0);
     const hash = createHash("sha256");
     const file = fs.createWriteStream(destination);
     let downloaded = 0;
@@ -454,13 +520,13 @@ async function downloadAsset(
         const now = Date.now();
         if (now - lastProgress >= 250) {
           lastProgress = now;
-          onProgress(downloaded, asset.size || downloaded);
+          onProgress(downloaded, totalBytes || downloaded);
         }
       }
     } finally {
       await closeWriteStream(file);
     }
-    onProgress(downloaded, asset.size || downloaded);
+    onProgress(downloaded, totalBytes || downloaded);
     const digest = hash.digest("hex");
     if (digest !== asset.sha256) {
       fs.rmSync(destination, { force: true });
@@ -656,6 +722,7 @@ async function defaultUpdateFetch(
   return {
     ok: response.ok,
     status: response.status,
+    url: response.url,
     headers: response.headers,
     text: () => response.text(),
     body: response.body,
@@ -710,4 +777,43 @@ function closeWriteStream(file: fs.WriteStream): Promise<void> {
 
 function errorClass(error: unknown): string {
   return error instanceof Error ? error.name : "Error";
+}
+
+function downloadPrefix(): string {
+  const feed = currentUpdateFeed();
+  return `${feed.serverUrl}/${feed.repository}/releases/download/`;
+}
+
+function readFeedString(value: unknown, field: string): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`Update feed ${field} is required`);
+  }
+  return value.trim();
+}
+
+function normalizeServerUrl(value: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("Update feed serverUrl must be an https URL");
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error("Update feed serverUrl must be an https URL");
+  }
+  if (parsed.pathname !== "/" && parsed.pathname !== "") {
+    throw new Error("Update feed serverUrl must not include a path");
+  }
+  return parsed.origin;
+}
+
+function normalizeRepository(value: string): string {
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)) {
+    throw new Error("Update feed repository must be owner/repo");
+  }
+  return value;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

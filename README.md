@@ -178,6 +178,8 @@ artmon/
       icon-win.svg             # Windows app icon source
       icon-win.png
       icon.ico
+    scripts/
+      write-update-feed.js     # Writes the packaged GitHub Release feed
     electron/
       main.ts                  # app lifecycle, IPC, SQLite file location
       preload.ts               # narrow renderer bridge
@@ -241,9 +243,9 @@ GitHub Actions builds installable Electron artifacts for macOS on Apple Silicon 
 - macOS: `.dmg` and `.zip` for `arm64`, built on an Apple Silicon runner
 - Windows: NSIS installer `.exe` and `.zip` for `x64`
 
-The workflow runs on pushes to `master` and `main`, and on pull requests, when application code, tests, packaging, GitVersion, or the workflow itself change. Documentation and other non-code changes do not start a build. The workflow can also be started manually. GitVersion calculates the build version from git history, starting at `0.1.0`, and stamps that version into the packaged app and artifact names. Successful `master` and `main` builds are published to [GitHub Releases](https://github.com/nuveon-consulting/artmon/releases/latest). Pull-request builds stay on the workflow run as Actions artifacts. These CI builds are unsigned.
+The workflow runs on pushes to `master` and `main`, and on pull requests, when application code, tests, packaging, GitVersion, or the workflow itself change. Documentation and other non-code changes do not start a build. The workflow can also be started manually. GitVersion calculates the build version from git history, starting at `0.2.0`, and stamps that version into the packaged app and artifact names. The release pipeline also stamps the packaged GitHub Release URL from the repository Actions variables `RELEASE_SERVER_URL` and `RELEASE_REPOSITORY`. Successful `master` and `main` builds are published to [GitHub Releases](https://github.com/nuveon-consulting/artmon/releases/latest). Pull-request builds stay on the workflow run as Actions artifacts. These CI builds are unsigned.
 
-A packaged app checks that GitHub Release on launch and every six hours. When a newer version is published, artmon shows an update notification. **Update now** downloads the matching package, checks the GitHub SHA-256 digest, and installs it: the macOS `.zip` replaces the running `.app`, a Windows NSIS install runs the newer `.exe`, and a Windows `.zip` copy is replaced in place. The app then restarts. Unpackaged `npm start` builds do not check for updates.
+A packaged app checks that stamped GitHub Release URL on launch and every six hours. When a newer version is published, artmon shows an update notification. **Update now** downloads the matching package, checks the release `SHA256SUMS` file, and installs it: the macOS `.zip` replaces the running `.app`, a Windows NSIS install runs the newer `.exe`, and a Windows `.zip` copy is replaced in place. The app then restarts. Unpackaged `npm start` builds do not check for updates. Successful `master` and `main` releases publish `SHA256SUMS` with the install packages.
 
 Local packaging uses the same electron-builder configuration:
 
