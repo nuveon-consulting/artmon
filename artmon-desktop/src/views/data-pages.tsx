@@ -1,5 +1,13 @@
-import type { HistoryQuery, HistoryView, LedgerRow, PublicHistoryStatus, SeriesCoverage } from "../../electron/types";
+import type {
+  HistoryQuery,
+  HistoryView,
+  LedgerRow,
+  LoginStep,
+  PublicHistoryStatus,
+  SeriesCoverage,
+} from "../../electron/types";
 import type { DataPage } from "@/nav";
+import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +27,8 @@ export function DataPageView({
   range,
   busy,
   onRange,
+  onOpenLogin,
+  onRefresh,
   onDownloadPublicHistory,
 }: {
   page: DataPage;
@@ -26,6 +36,8 @@ export function DataPageView({
   range: HistoryQuery;
   busy: boolean;
   onRange: (range: HistoryQuery) => void;
+  onOpenLogin: () => void;
+  onRefresh: () => void;
   onDownloadPublicHistory: () => void;
 }) {
   switch (page) {
@@ -38,15 +50,17 @@ export function DataPageView({
     case "contributions":
       return <LedgerPage title="Contributions" rows={view.contributions} range={range} onRange={onRange} />;
     case "public-history":
+      return <PublicHistoryPage status={view.publicHistory} />;
+    case "collection":
       return (
-        <PublicHistoryPage
-          status={view.publicHistory}
+        <CollectionPage
+          view={view}
           busy={busy}
-          onDownload={onDownloadPublicHistory}
+          onOpenLogin={onOpenLogin}
+          onRefresh={onRefresh}
+          onDownloadPublicHistory={onDownloadPublicHistory}
         />
       );
-    case "collection":
-      return <CollectionPage view={view} />;
     default: {
       const exhaustive: never = page;
       throw new Error(`Unhandled data page: ${exhaustive}`);
@@ -181,80 +195,112 @@ function LedgerPage({
   );
 }
 
-function PublicHistoryPage({
-  status,
-  busy,
-  onDownload,
-}: {
-  status: PublicHistoryStatus;
-  busy: boolean;
-  onDownload: () => void;
-}) {
+function PublicHistoryPage({ status }: { status: PublicHistoryStatus }) {
   return (
     <Card>
       <CardHeader>
         <CardTitle>Public history</CardTitle>
         <CardDescription>
-          CPI and RBA cash rates download from the Reserve Bank tables. This does not need an ART login.
+          Stored CPI and RBA cash-rate coverage. Download and ART collection run from Collection.
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-4">
+      <CardContent>
         <ul className="grid gap-2 text-sm">
           <li>{coverageLine("Monthly CPI", status.cpiMonthly)}</li>
           <li>{coverageLine("Quarterly CPI", status.cpiQuarterly)}</li>
           <li>{coverageLine("Daily RBA cash rate", status.cashDaily)}</li>
           <li>{coverageLine("Monthly RBA cash rate", status.cashMonthly)}</li>
         </ul>
-        {status.error ? (
-          <Alert variant="destructive">
-            <AlertTitle>Download failed</AlertTitle>
-            <AlertDescription>{status.error}</AlertDescription>
-          </Alert>
-        ) : null}
-        <div>
-          <Button disabled={busy} onClick={onDownload}>
-            Download CPI and RBA history
-          </Button>
-        </div>
       </CardContent>
     </Card>
   );
 }
 
-function CollectionPage({ view }: { view: HistoryView }) {
-  if (!view.lastRun) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Last collection</CardTitle>
-          <CardDescription>No collection has been recorded yet.</CardDescription>
-        </CardHeader>
-      </Card>
-    );
-  }
-
+function CollectionPage({
+  view,
+  busy,
+  onOpenLogin,
+  onRefresh,
+  onDownloadPublicHistory,
+}: {
+  view: HistoryView;
+  busy: boolean;
+  onOpenLogin: () => void;
+  onRefresh: () => void;
+  onDownloadPublicHistory: () => void;
+}) {
+  const collectionError = view.collectionError || view.lastRun?.errorMessage || "";
   return (
     <div className="grid gap-4">
       <Card>
         <CardHeader>
-          <CardTitle>Last collection</CardTitle>
+          <CardTitle>Sign in and sync</CardTitle>
           <CardDescription>
-            {view.lastRun.outcome} at {view.lastRun.finishedAt}
+            Open ART login, refresh the Member Online session, and download public CPI and cash-rate history from
+            this page.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3">
-          <p className="text-sm text-muted-foreground">
-            Snapshots written: {view.lastRun.snapshotCount}. Ledger rows written: {view.lastRun.ledgerCount}.
-          </p>
-          {view.lastRun.errorMessage ? (
-            <Alert variant="destructive">
-              <AlertTitle>Collection error</AlertTitle>
-              <AlertDescription>{view.lastRun.errorMessage}</AlertDescription>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground">Member Online</span>
+            <Badge variant={view.sessionActive ? "default" : "secondary"}>{sessionLabel(view)}</Badge>
+          </div>
+          {view.loginStep === "browser" ? (
+            <Alert>
+              <AlertTitle>Finish signing in</AlertTitle>
+              <AlertDescription>
+                Complete ART login in the Member Online window. After login succeeds, that window closes and
+                artmon collects in the background.
+              </AlertDescription>
             </Alert>
           ) : null}
+          <div className="flex flex-wrap gap-2">
+            {sessionAction(view.loginStep, view.sessionActive) === "login" ? (
+              <Button disabled={busy} onClick={onOpenLogin}>
+                Open ART login
+              </Button>
+            ) : null}
+            {sessionAction(view.loginStep, view.sessionActive) === "refresh" ? (
+              <Button disabled={busy} onClick={onRefresh}>
+                Refresh from ART
+              </Button>
+            ) : null}
+            <Button variant="outline" disabled={busy} onClick={onDownloadPublicHistory}>
+              Download CPI and RBA history
+            </Button>
+          </div>
         </CardContent>
       </Card>
-      {view.lastRun.unclassified.length > 0 ? (
+      {collectionError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Collection error</AlertTitle>
+          <AlertDescription>{collectionError}</AlertDescription>
+        </Alert>
+      ) : null}
+      {view.publicHistory.error ? (
+        <Alert variant="destructive">
+          <AlertTitle>Public history download failed</AlertTitle>
+          <AlertDescription>{view.publicHistory.error}</AlertDescription>
+        </Alert>
+      ) : null}
+      <Card>
+        <CardHeader>
+          <CardTitle>Last collection</CardTitle>
+          <CardDescription>
+            {view.lastRun
+              ? `${view.lastRun.outcome} at ${view.lastRun.finishedAt}`
+              : "No collection has been recorded yet."}
+          </CardDescription>
+        </CardHeader>
+        {view.lastRun ? (
+          <CardContent>
+            <p className="text-sm text-muted-foreground">
+              Snapshots written: {view.lastRun.snapshotCount}. Ledger rows written: {view.lastRun.ledgerCount}.
+            </p>
+          </CardContent>
+        ) : null}
+      </Card>
+      {view.lastRun && view.lastRun.unclassified.length > 0 ? (
         <Card>
           <CardHeader>
             <CardTitle>Unclassified movements</CardTitle>
@@ -291,4 +337,40 @@ function coverageLine(label: string, coverage: SeriesCoverage | null): string {
     return `${label}: not downloaded yet`;
   }
   return `${label}: ${coverage.count} observations from ${coverage.fromDate} to ${coverage.toDate}`;
+}
+
+function sessionLabel(view: HistoryView): string {
+  if (view.sessionActive && view.loginStep === "authenticated") {
+    return "Signed in";
+  }
+  switch (view.loginStep) {
+    case "signed_out":
+      return "Signed out";
+    case "browser":
+      return "Signing in";
+    case "authenticated":
+      return "Signed in";
+    default: {
+      const exhaustive: never = view.loginStep;
+      throw new Error(`Unhandled login step: ${exhaustive}`);
+    }
+  }
+}
+
+function sessionAction(step: LoginStep, sessionActive: boolean): "login" | "refresh" | "wait" {
+  if (sessionActive && step === "authenticated") {
+    return "refresh";
+  }
+  switch (step) {
+    case "signed_out":
+      return "login";
+    case "browser":
+      return "wait";
+    case "authenticated":
+      return "refresh";
+    default: {
+      const exhaustive: never = step;
+      throw new Error(`Unhandled login step: ${exhaustive}`);
+    }
+  }
 }

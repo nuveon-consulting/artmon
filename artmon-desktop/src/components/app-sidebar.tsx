@@ -8,10 +8,9 @@ import {
   TableProperties,
   Wallet,
 } from "lucide-react";
-import type { HistoryView, LoginStep } from "../../electron/types";
+import type { HistoryView } from "../../electron/types";
 import { DATA_PAGES, REPORT_PAGES, type AppPage } from "@/nav";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   Sidebar,
   SidebarContent,
@@ -45,17 +44,11 @@ const REPORT_ICONS = {
 export function AppSidebar({
   page,
   view,
-  busy,
   onPage,
-  onOpenLogin,
-  onRefresh,
 }: {
   page: AppPage;
   view: HistoryView;
-  busy: boolean;
   onPage: (page: AppPage) => void;
-  onOpenLogin: () => void;
-  onRefresh: () => void;
 }) {
   return (
     <Sidebar collapsible="icon">
@@ -121,21 +114,9 @@ export function AppSidebar({
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
-        <div className="grid gap-2 px-2 py-1 group-data-[collapsible=icon]:hidden">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Member Online</span>
-            <Badge variant={view.sessionActive ? "default" : "secondary"}>{sessionLabel(view)}</Badge>
-          </div>
-          {sessionAction(view.loginStep, view.sessionActive) === "login" ? (
-            <Button size="sm" disabled={busy} onClick={onOpenLogin}>
-              Open ART login
-            </Button>
-          ) : null}
-          {sessionAction(view.loginStep, view.sessionActive) === "refresh" ? (
-            <Button size="sm" variant="outline" disabled={busy} onClick={onRefresh}>
-              Refresh from ART
-            </Button>
-          ) : null}
+        <div className="flex items-center justify-between gap-2 px-2 py-1 group-data-[collapsible=icon]:hidden">
+          <span className="text-xs text-muted-foreground">Member Online</span>
+          <Badge variant={view.sessionActive ? "default" : "secondary"}>{sessionLabel(view)}</Badge>
         </div>
       </SidebarFooter>
       <SidebarRail />
@@ -156,24 +137,6 @@ function sessionLabel(view: HistoryView): string {
       return "Signed in";
     default: {
       const exhaustive: never = view.loginStep;
-      throw new Error(`Unhandled login step: ${exhaustive}`);
-    }
-  }
-}
-
-function sessionAction(step: LoginStep, sessionActive: boolean): "login" | "refresh" | "wait" {
-  if (sessionActive && step === "authenticated") {
-    return "refresh";
-  }
-  switch (step) {
-    case "signed_out":
-      return "login";
-    case "browser":
-      return "wait";
-    case "authenticated":
-      return "refresh";
-    default: {
-      const exhaustive: never = step;
       throw new Error(`Unhandled login step: ${exhaustive}`);
     }
   }

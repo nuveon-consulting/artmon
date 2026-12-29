@@ -127,18 +127,7 @@ export function App() {
   return (
     <TooltipProvider>
       <SidebarProvider>
-        <AppSidebar
-          page={page}
-          view={view}
-          busy={busy}
-          onPage={setPage}
-          onOpenLogin={() => {
-            void openLogin();
-          }}
-          onRefresh={() => {
-            void refresh();
-          }}
-        />
+        <AppSidebar page={page} view={view} onPage={setPage} />
         <SidebarInset>
           <header className="flex h-14 items-center gap-3 border-b px-4">
             <SidebarTrigger />
@@ -149,21 +138,6 @@ export function App() {
             </div>
           </header>
           <div className="grid gap-4 p-4">
-            {view.collectionError ? (
-              <Alert variant="destructive">
-                <AlertTitle>Collection</AlertTitle>
-                <AlertDescription>{view.collectionError}</AlertDescription>
-              </Alert>
-            ) : null}
-            {view.loginStep === "browser" ? (
-              <Alert>
-                <AlertTitle>Finish signing in</AlertTitle>
-                <AlertDescription>
-                  Complete ART login in the Member Online window. After login succeeds, that window closes and
-                  artmon collects in the background.
-                </AlertDescription>
-              </Alert>
-            ) : null}
             {isReportPage(page) ? (
               <ReportPageView
                 page={page}
@@ -181,6 +155,12 @@ export function App() {
                 busy={busy}
                 onRange={(next) => {
                   void applyRange(next);
+                }}
+                onOpenLogin={() => {
+                  void openLogin();
+                }}
+                onRefresh={() => {
+                  void refresh();
                 }}
                 onDownloadPublicHistory={() => {
                   void downloadPublicHistory();
