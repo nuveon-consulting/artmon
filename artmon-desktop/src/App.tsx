@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import type { HistoryQuery, HistoryView } from "../electron/types";
+import type { HistoryQuery, HistoryView, UpdateStatus } from "../electron/types";
 import { AppSidebar } from "@/components/app-sidebar";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { UpdateBanner } from "@/components/update-banner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
@@ -15,6 +17,7 @@ export function App() {
   const [page, setPage] = useState<AppPage>("snapshot");
   const [busy, setBusy] = useState(false);
   const [bootError, setBootError] = useState("");
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,6 +38,22 @@ export function App() {
     })();
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void window.artmon.updateStatus().then((status) => {
+      if (!cancelled) {
+        setUpdate(status);
+      }
+    });
+    const unsubscribe = window.artmon.onUpdateChanged((status) => {
+      setUpdate(status);
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
     };
   }, []);
 
@@ -105,6 +124,18 @@ export function App() {
     }
   }
 
+  async function installUpdate(): Promise<void> {
+    setUpdate(await window.artmon.installUpdate());
+  }
+
+  async function dismissUpdate(): Promise<void> {
+    setUpdate(await window.artmon.dismissUpdate());
+  }
+
+  async function openReleases(): Promise<void> {
+    await window.artmon.openReleases();
+  }
+
   if (bootError) {
     return (
       <main className="p-6">
@@ -127,7 +158,7 @@ export function App() {
   return (
     <TooltipProvider>
       <SidebarProvider>
-        <AppSidebar page={page} view={view} onPage={setPage} />
+        <AppSidebar page={page} view={view} update={update} onPage={setPage} />
         <SidebarInset>
           <header className="flex h-14 items-center gap-3 border-b px-4">
             <SidebarTrigger />
@@ -136,8 +167,25 @@ export function App() {
               <p className="text-xs text-muted-foreground">{isReportPage(page) ? "Reports" : "Data"}</p>
               <h1 className="text-sm font-medium">{pageTitle(page)}</h1>
             </div>
+            <div className="ml-auto">
+              <ThemeToggle />
+            </div>
           </header>
           <div className="grid gap-4 p-4">
+            {update ? (
+              <UpdateBanner
+                status={update}
+                onInstall={() => {
+                  void installUpdate();
+                }}
+                onDismiss={() => {
+                  void dismissUpdate();
+                }}
+                onOpenReleases={() => {
+                  void openReleases();
+                }}
+              />
+            ) : null}
             {isReportPage(page) ? (
               <ReportPageView
                 page={page}

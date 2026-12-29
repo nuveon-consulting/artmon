@@ -1,19 +1,97 @@
 import path from "node:path";
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain, nativeTheme, shell } from "electron";
 import { AuthSession } from "./auth.js";
 import { refreshHeldUnitPrices } from "./collect.js";
 import { ArtmonDb } from "./db.js";
+import { isThemePreference, readThemePreference, writeThemePreference } from "./preferences.js";
 import { refreshPublicMarketHistory } from "./public-history.js";
 import { defaultRange, queryHistory } from "./query.js";
-import type { HistoryQuery } from "./types.js";
+import type { HistoryQuery, ResolvedTheme, ThemePreference, ThemeState, UpdateStatus } from "./types.js";
+import { AppUpdater, RELEASES_PAGE_URL } from "./update.js";
 
 let db: ArtmonDb | null = null;
 let auth: AuthSession | null = null;
+let updater: AppUpdater | null = null;
 let range = defaultRange();
 let publicHistoryError = "";
 
 function databasePath(): string {
   return path.join(app.getPath("userData"), "artmon.sqlite");
+}
+
+function preferencesPath(): string {
+  return path.join(app.getPath("userData"), "artmon-preferences.json");
+}
+
+function resolvedTheme(): ResolvedTheme {
+  return nativeTheme.shouldUseDarkColors ? "dark" : "light";
+}
+
+function currentThemeState(): ThemeState {
+  return {
+    preference: readThemePreference(preferencesPath()),
+    resolved: resolvedTheme(),
+  };
+}
+
+function applyThemePreference(preference: ThemePreference): void {
+  switch (preference) {
+    case "system":
+      nativeTheme.themeSource = "system";
+      break;
+    case "light":
+      nativeTheme.themeSource = "light";
+      break;
+    case "dark":
+      nativeTheme.themeSource = "dark";
+      break;
+    default: {
+      const exhaustive: never = preference;
+      throw new Error(`Unhandled theme preference: ${exhaustive}`);
+    }
+  }
+  syncWindowBackgrounds();
+}
+
+function windowBackground(resolved: ResolvedTheme): string {
+  switch (resolved) {
+    case "light":
+      return "#ffffff";
+    case "dark":
+      return "#252525";
+    default: {
+      const exhaustive: never = resolved;
+      throw new Error(`Unhandled resolved theme: ${exhaustive}`);
+    }
+  }
+}
+
+function syncWindowBackgrounds(): void {
+  const background = windowBackground(resolvedTheme());
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window.webContents.getURL().includes("index.html")) {
+      window.setBackgroundColor(background);
+    }
+  }
+}
+
+function broadcastTheme(state: ThemeState): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.webContents.send("artmon:theme-changed", state);
+  }
+}
+
+function broadcastUpdate(status: UpdateStatus): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.webContents.send("artmon:update-changed", status);
+  }
+}
+
+function currentUpdater(): AppUpdater {
+  if (!updater) {
+    throw new Error("artmon is not ready");
+  }
+  return updater;
 }
 
 function currentView() {
@@ -54,6 +132,7 @@ function createWindow(): void {
   const window = new BrowserWindow({
     width: 1280,
     height: 860,
+    backgroundColor: windowBackground(resolvedTheme()),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -105,16 +184,57 @@ function registerIpc(): void {
     await refreshStoredPublicMarketHistory();
     return currentView();
   });
+  ipcMain.handle("artmon:update-status", async () => currentUpdater().status());
+  ipcMain.handle("artmon:check-update", async () => currentUpdater().check());
+  ipcMain.handle("artmon:install-update", async () => currentUpdater().install());
+  ipcMain.handle("artmon:dismiss-update", async () => currentUpdater().dismiss());
+  ipcMain.handle("artmon:open-releases", async () => {
+    await shell.openExternal(RELEASES_PAGE_URL);
+  });
+  ipcMain.handle("artmon:theme-state", async () => currentThemeState());
+  ipcMain.on("artmon:theme-state-sync", (event) => {
+    event.returnValue = currentThemeState();
+  });
+  ipcMain.handle("artmon:set-theme", async (_event, preference: unknown) => {
+    if (!isThemePreference(preference)) {
+      throw new Error("Theme preference must be system, light, or dark");
+    }
+    writeThemePreference(preferencesPath(), preference);
+    applyThemePreference(preference);
+    const state = currentThemeState();
+    broadcastTheme(state);
+    return state;
+  });
 }
 
 app.whenReady().then(() => {
   db = new ArtmonDb(databasePath());
   auth = new AuthSession(db);
+  applyThemePreference(readThemePreference(preferencesPath()));
+  nativeTheme.on("updated", () => {
+    syncWindowBackgrounds();
+    broadcastTheme(currentThemeState());
+  });
+  updater = new AppUpdater({
+    currentVersion: app.getVersion(),
+    packaged: app.isPackaged,
+    platform: process.platform,
+    arch: process.arch,
+    execPath: app.getPath("exe"),
+    pid: process.pid,
+    tempDir: app.getPath("temp"),
+    quit: () => {
+      app.quit();
+    },
+  });
+  updater.onChange(broadcastUpdate);
   registerIpc();
   createWindow();
+  updater.start();
 });
 
 app.on("window-all-closed", () => {
+  updater?.stop();
   void auth?.close();
   db?.close();
   if (process.platform !== "darwin") {

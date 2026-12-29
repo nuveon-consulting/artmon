@@ -66,6 +66,8 @@ When code exists, keep these boundaries.
 | `electron/db.ts` | SQLite schema, upserts, migrations |
 | `electron/query.ts` | Range queries and separate view models |
 | `electron/money.ts` | Decimal-string AUD amounts |
+| `electron/preferences.ts` | Stored light/dark theme preference |
+| `electron/update.ts` | GitHub Release check, download, digest verification, and install |
 | `src/views/` | Data pages, report charts, and login status |
 
 `electron/main.ts` wires IPC to these modules. It does not contain portal URLs, classification rules, or SQL. After ingest, views query SQLite.
@@ -112,6 +114,7 @@ The desktop database is local, integrated in the app, and the system of record. 
 - Upserts are idempotent.
 - Schema migrations live in `electron/db.ts`.
 - Resetting the local database deletes local history. ART Member Online is not a substitute archive.
+- The light/dark theme defaults to the system setting. An explicit Light or Dark choice is stored in the user-data directory, outside SQLite, and restored on the next launch.
 - Use UTC timestamps in `captured_at` and `posted_at`. If a correction is required, write a compensating record; do not rewrite history in place.
 
 ## Collection
@@ -127,7 +130,7 @@ Collection exists to load ART portal data into SQLite. The owner starts it by si
 
 ## Testing
 
-- `npm test` covers classification, identity, ART payload parsing, money handling, and SQLite ingest/query logic. These tests must not call ART.
+- `npm test` covers classification, identity, ART payload parsing, money handling, update-release parsing, and SQLite ingest/query logic. These tests must not call ART or GitHub.
 - SQLite tests use an in-memory or temporary database with fixture JSON and HTML.
 - Fixture JSON and HTML use fake member numbers, fake names, and round amounts.
 - Classification tests should include at least: employer contribution, contributions tax, admin fee, insurance premium, and a unit-price-only snapshot delta.

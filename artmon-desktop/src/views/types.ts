@@ -1,4 +1,11 @@
-import type { HistoryQuery, HistoryView, LoginResult } from "../../electron/types.js";
+import type {
+  HistoryQuery,
+  HistoryView,
+  LoginResult,
+  ThemePreference,
+  ThemeState,
+  UpdateStatus,
+} from "../../electron/types.js";
 
 export interface ArtmonBridge {
   startup: () => Promise<HistoryView>;
@@ -7,6 +14,15 @@ export interface ArtmonBridge {
   checkLogin: () => Promise<LoginResult>;
   refresh: () => Promise<HistoryView>;
   downloadPublicHistory: () => Promise<HistoryView>;
+  updateStatus: () => Promise<UpdateStatus>;
+  checkForUpdate: () => Promise<UpdateStatus>;
+  installUpdate: () => Promise<UpdateStatus>;
+  dismissUpdate: () => Promise<UpdateStatus>;
+  openReleases: () => Promise<void>;
+  onUpdateChanged: (listener: (status: UpdateStatus) => void) => () => void;
+  themeState: () => Promise<ThemeState>;
+  setTheme: (preference: ThemePreference) => Promise<ThemeState>;
+  onThemeChanged: (listener: (state: ThemeState) => void) => () => void;
 }
 
 declare global {

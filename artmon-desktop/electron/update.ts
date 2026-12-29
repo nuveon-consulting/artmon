@@ -1,0 +1,713 @@
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { UpdateStatus } from "./types.js";
+
+export const GITHUB_OWNER = "nuveon-consulting";
+export const GITHUB_REPO = "artmon";
+export const RELEASES_PAGE_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+export const CHECKSUMS_FILE = "SHA256SUMS";
+
+const DOWNLOAD_PREFIX = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/`;
+const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = 20000;
+const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+const PRODUCT_NAME = "artmon";
+
+export interface ReleaseAsset {
+  name: string;
+  downloadUrl: string;
+  size: number;
+  sha256: string;
+}
+
+export interface UpdateTarget {
+  version: string;
+  asset: ReleaseAsset;
+}
+
+export interface UpdateRuntime {
+  currentVersion: string;
+  packaged: boolean;
+  platform: NodeJS.Platform;
+  arch: string;
+  execPath: string;
+  pid: number;
+  tempDir: string;
+  fetchImpl?: UpdateFetch;
+  quit: () => void;
+}
+
+export type UpdateFetch = (
+  url: string,
+  init: { headers: Record<string, string>; signal: AbortSignal },
+) => Promise<UpdateFetchResponse>;
+
+export interface UpdateFetchResponse {
+  ok: boolean;
+  status: number;
+  url: string;
+  headers: { get(name: string): string | null };
+  text(): Promise<string>;
+  body: AsyncIterable<Uint8Array> | null;
+}
+
+interface ParsedVersion {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string[];
+}
+
+export function parseVersion(value: string): ParsedVersion | null {
+  const match = value.trim().replace(/^v/i, "").match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/);
+  if (!match) {
+    return null;
+  }
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] ? match[4].split(".") : [],
+  };
+}
+
+export function compareVersions(left: string, right: string): number {
+  const a = parseVersion(left);
+  const b = parseVersion(right);
+  if (!a || !b) {
+    throw new Error("Version must be major.minor.patch with an optional pre-release suffix");
+  }
+  if (a.major !== b.major) {
+    return a.major - b.major;
+  }
+  if (a.minor !== b.minor) {
+    return a.minor - b.minor;
+  }
+  if (a.patch !== b.patch) {
+    return a.patch - b.patch;
+  }
+  if (a.prerelease.length === 0 && b.prerelease.length === 0) {
+    return 0;
+  }
+  if (a.prerelease.length === 0) {
+    return 1;
+  }
+  if (b.prerelease.length === 0) {
+    return -1;
+  }
+  const length = Math.max(a.prerelease.length, b.prerelease.length);
+  for (let index = 0; index < length; index += 1) {
+    const leftPart = a.prerelease[index];
+    const rightPart = b.prerelease[index];
+    if (leftPart === undefined) {
+      return -1;
+    }
+    if (rightPart === undefined) {
+      return 1;
+    }
+    const compared = comparePrereleasePart(leftPart, rightPart);
+    if (compared !== 0) {
+      return compared;
+    }
+  }
+  return 0;
+}
+
+export function isNewerVersion(latest: string, current: string): boolean {
+  return compareVersions(latest, current) > 0;
+}
+
+export function isAllowedDownloadUrl(url: string): boolean {
+  return url.startsWith(DOWNLOAD_PREFIX);
+}
+
+export function versionFromReleaseUrl(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("Latest release URL was not a GitHub release page");
+  }
+  if (parsed.protocol !== "https:" || parsed.hostname !== "github.com") {
+    throw new Error("Latest release URL was not a GitHub release page");
+  }
+  const match = parsed.pathname.match(
+    new RegExp(`^/${GITHUB_OWNER}/${GITHUB_REPO}/releases/tag/v?([^/]+)$`),
+  );
+  if (!match || !parseVersion(match[1])) {
+    throw new Error("Latest GitHub release tag was not a version");
+  }
+  return match[1].replace(/^v/i, "");
+}
+
+export function releaseDownloadUrl(version: string, fileName: string): string {
+  return `${DOWNLOAD_PREFIX}v${version}/${fileName}`;
+}
+
+export function parseSha256Sums(text: string): Map<string, string> {
+  const sums = new Map<string, string>();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) {
+      continue;
+    }
+    const match = line.match(/^([0-9a-fA-F]{64})\s+\*?(.+)$/);
+    if (!match) {
+      throw new Error("SHA256SUMS contained an invalid line");
+    }
+    sums.set(match[2], match[1].toLowerCase());
+  }
+  if (sums.size === 0) {
+    throw new Error("SHA256SUMS was empty");
+  }
+  return sums;
+}
+
+export function selectUpdateAsset(
+  version: string,
+  platform: NodeJS.Platform,
+  arch: string,
+  execPath: string,
+): ReleaseAsset {
+  const name = updateAssetName(version, platform, arch, execPath);
+  return {
+    name,
+    downloadUrl: releaseDownloadUrl(version, name),
+    size: 0,
+    sha256: "",
+  };
+}
+
+export function updateAssetName(
+  version: string,
+  platform: NodeJS.Platform,
+  arch: string,
+  execPath: string,
+): string {
+  switch (platform) {
+    case "darwin":
+      if (arch !== "arm64") {
+        throw new Error("artmon updates are published for Apple Silicon Macs");
+      }
+      return `artmon-${version}-mac-arm64.zip`;
+    case "win32":
+      if (arch !== "x64") {
+        throw new Error("artmon updates are published for Windows x64");
+      }
+      return isWindowsNsisInstall(execPath)
+        ? `artmon-${version}-win-x64.exe`
+        : `artmon-${version}-win-x64.zip`;
+    case "linux":
+    case "aix":
+    case "android":
+    case "freebsd":
+    case "haiku":
+    case "openbsd":
+    case "sunos":
+    case "cygwin":
+    case "netbsd":
+      throw new Error("artmon updates are published for macOS and Windows");
+    default: {
+      const exhaustive: never = platform;
+      throw new Error(`Unhandled platform: ${exhaustive}`);
+    }
+  }
+}
+
+export function macAppBundlePath(execPath: string): string {
+  const macosDir = path.dirname(execPath);
+  const contentsDir = path.dirname(macosDir);
+  const bundle = path.dirname(contentsDir);
+  if (path.basename(macosDir) !== "MacOS" || path.basename(contentsDir) !== "Contents" || !bundle.endsWith(".app")) {
+    throw new Error("artmon is not running from a macOS app bundle");
+  }
+  return bundle;
+}
+
+export function isWindowsNsisInstall(execPath: string): boolean {
+  const directory = path.dirname(execPath);
+  return fs.existsSync(path.join(directory, `Uninstall ${PRODUCT_NAME}.exe`));
+}
+
+export async function fetchLatestVersion(fetchImpl: UpdateFetch = defaultUpdateFetch): Promise<string> {
+  const response = await fetchText(RELEASES_PAGE_URL, fetchImpl, "text/html");
+  return versionFromReleaseUrl(response.url || RELEASES_PAGE_URL);
+}
+
+export async function fetchSha256Sums(
+  version: string,
+  fetchImpl: UpdateFetch = defaultUpdateFetch,
+): Promise<Map<string, string>> {
+  const response = await fetchText(releaseDownloadUrl(version, CHECKSUMS_FILE), fetchImpl, "text/plain");
+  return parseSha256Sums(response.text);
+}
+
+export async function findAvailableUpdate(
+  currentVersion: string,
+  platform: NodeJS.Platform,
+  arch: string,
+  execPath: string,
+  fetchImpl: UpdateFetch = defaultUpdateFetch,
+): Promise<UpdateTarget | null> {
+  const version = await fetchLatestVersion(fetchImpl);
+  if (!isNewerVersion(version, currentVersion)) {
+    return null;
+  }
+  return {
+    version,
+    asset: selectUpdateAsset(version, platform, arch, execPath),
+  };
+}
+
+export class AppUpdater {
+  private statusValue: UpdateStatus;
+  private target: UpdateTarget | null = null;
+  private timer: NodeJS.Timeout | null = null;
+  private listeners = new Set<(status: UpdateStatus) => void>();
+  private installing = false;
+
+  constructor(private readonly runtime: UpdateRuntime) {
+    this.statusValue = {
+      phase: "idle",
+      currentVersion: runtime.currentVersion,
+      latestVersion: "",
+      downloadedBytes: 0,
+      totalBytes: 0,
+      error: "",
+      dismissed: false,
+      canInstall: runtime.packaged,
+    };
+  }
+
+  status(): UpdateStatus {
+    return { ...this.statusValue };
+  }
+
+  onChange(listener: (status: UpdateStatus) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  start(): void {
+    if (!this.runtime.packaged) {
+      this.setStatus({ phase: "current" });
+      return;
+    }
+    void this.check();
+    this.timer = setInterval(() => {
+      void this.check();
+    }, CHECK_INTERVAL_MS);
+    this.timer.unref();
+  }
+
+  stop(): void {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  dismiss(): UpdateStatus {
+    if (this.statusValue.phase === "available") {
+      this.setStatus({ dismissed: true });
+    }
+    return this.status();
+  }
+
+  async check(): Promise<UpdateStatus> {
+    if (!this.runtime.packaged) {
+      this.setStatus({ phase: "current", error: "" });
+      return this.status();
+    }
+    if (this.statusValue.phase === "downloading" || this.statusValue.phase === "installing") {
+      return this.status();
+    }
+    this.setStatus({ phase: "checking", error: "" });
+    try {
+      const target = await findAvailableUpdate(
+        this.runtime.currentVersion,
+        this.runtime.platform,
+        this.runtime.arch,
+        this.runtime.execPath,
+        this.runtime.fetchImpl ?? defaultUpdateFetch,
+      );
+      this.target = target;
+      if (!target) {
+        this.setStatus({
+          phase: "current",
+          latestVersion: this.runtime.currentVersion,
+          dismissed: false,
+        });
+        return this.status();
+      }
+      this.setStatus({
+        phase: "available",
+        latestVersion: target.version,
+        totalBytes: target.asset.size,
+        downloadedBytes: 0,
+        dismissed: this.statusValue.latestVersion === target.version ? this.statusValue.dismissed : false,
+      });
+      return this.status();
+    } catch (error) {
+      this.target = null;
+      this.setStatus({
+        phase: "idle",
+        error: "",
+        latestVersion: "",
+      });
+      console.info(`artmon update check failed: ${errorClass(error)}`);
+      return this.status();
+    }
+  }
+
+  async install(): Promise<UpdateStatus> {
+    if (!this.runtime.packaged) {
+      throw new Error("Updates can be installed from a packaged artmon build");
+    }
+    if (this.installing) {
+      return this.status();
+    }
+    const target = this.target;
+    if (!target || (this.statusValue.phase !== "available" && this.statusValue.phase !== "error")) {
+      throw new Error("No artmon update is ready to install");
+    }
+    this.installing = true;
+    const workDir = fs.mkdtempSync(path.join(this.runtime.tempDir || os.tmpdir(), "artmon-update-"));
+    try {
+      this.setStatus({
+        phase: "downloading",
+        latestVersion: target.version,
+        downloadedBytes: 0,
+        totalBytes: target.asset.size,
+        error: "",
+        dismissed: false,
+      });
+      const fetchImpl = this.runtime.fetchImpl ?? defaultUpdateFetch;
+      const asset = await withAssetChecksum(target, fetchImpl);
+      const packagePath = path.join(workDir, asset.name);
+      await downloadAsset(asset, packagePath, fetchImpl, (downloaded, total) => {
+        this.setStatus({ downloadedBytes: downloaded, totalBytes: total });
+      });
+      this.setStatus({ phase: "installing" });
+      await installDownloadedUpdate(packagePath, workDir, this.runtime);
+      this.runtime.quit();
+      return this.status();
+    } catch (error) {
+      this.setStatus({
+        phase: "error",
+        error: error instanceof Error ? error.message : "artmon update failed",
+      });
+      return this.status();
+    } finally {
+      this.installing = false;
+    }
+  }
+
+  private setStatus(patch: Partial<UpdateStatus>): void {
+    this.statusValue = { ...this.statusValue, ...patch };
+    const snapshot = this.status();
+    for (const listener of this.listeners) {
+      listener(snapshot);
+    }
+  }
+}
+
+async function downloadAsset(
+  asset: ReleaseAsset,
+  destination: string,
+  fetchImpl: UpdateFetch,
+  onProgress: (downloaded: number, total: number) => void,
+): Promise<void> {
+  if (!isAllowedDownloadUrl(asset.downloadUrl)) {
+    throw new Error("Update download URL was not a GitHub release asset");
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DOWNLOAD_TIMEOUT_MS);
+  try {
+    const response = await fetchImpl(asset.downloadUrl, {
+      headers: {
+        Accept: "application/octet-stream",
+        "User-Agent": "artmon-desktop",
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok || !response.body) {
+      throw new Error(`Update download failed with HTTP ${response.status}`);
+    }
+    const hash = createHash("sha256");
+    const file = fs.createWriteStream(destination);
+    let downloaded = 0;
+    let lastProgress = 0;
+    try {
+      for await (const chunk of response.body) {
+        const buffer = Buffer.from(chunk);
+        hash.update(buffer);
+        downloaded += buffer.length;
+        if (!file.write(buffer)) {
+          await onceDrain(file);
+        }
+        const now = Date.now();
+        if (now - lastProgress >= 250) {
+          lastProgress = now;
+          onProgress(downloaded, asset.size || downloaded);
+        }
+      }
+    } finally {
+      await closeWriteStream(file);
+    }
+    onProgress(downloaded, asset.size || downloaded);
+    const digest = hash.digest("hex");
+    if (digest !== asset.sha256) {
+      fs.rmSync(destination, { force: true });
+      throw new Error("Downloaded update did not match the GitHub SHA-256 digest");
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function installDownloadedUpdate(packagePath: string, workDir: string, runtime: UpdateRuntime): Promise<void> {
+  switch (runtime.platform) {
+    case "darwin":
+      await installMacUpdate(packagePath, workDir, runtime);
+      return;
+    case "win32":
+      await installWindowsUpdate(packagePath, workDir, runtime);
+      return;
+    case "linux":
+    case "aix":
+    case "android":
+    case "freebsd":
+    case "haiku":
+    case "openbsd":
+    case "sunos":
+    case "cygwin":
+    case "netbsd":
+      throw new Error("artmon updates are published for macOS and Windows");
+    default: {
+      const exhaustive: never = runtime.platform;
+      throw new Error(`Unhandled platform: ${exhaustive}`);
+    }
+  }
+}
+
+async function installMacUpdate(packagePath: string, workDir: string, runtime: UpdateRuntime): Promise<void> {
+  const bundle = macAppBundlePath(runtime.execPath);
+  assertWritableDirectory(path.dirname(bundle), "Move artmon to Applications before updating");
+  const extractDir = path.join(workDir, "extract");
+  fs.mkdirSync(extractDir, { recursive: true });
+  await runCommand("ditto", ["-x", "-k", packagePath, extractDir]);
+  const nextBundle = findMacAppBundle(extractDir);
+  const scriptPath = path.join(workDir, "install-mac.sh");
+  fs.writeFileSync(
+    scriptPath,
+    `#!/bin/bash
+set -euo pipefail
+pid="$1"
+current="$2"
+next="$3"
+while kill -0 "$pid" 2>/dev/null; do
+  sleep 0.2
+done
+backup="$current.artmon-backup"
+rm -rf "$backup"
+if [ -d "$current" ]; then
+  mv "$current" "$backup"
+fi
+if ! ditto "$next" "$current"; then
+  rm -rf "$current"
+  if [ -d "$backup" ]; then
+    mv "$backup" "$current"
+  fi
+  open "$current"
+  exit 1
+fi
+xattr -dr com.apple.quarantine "$current" >/dev/null 2>&1 || true
+rm -rf "$backup"
+open "$current"
+`,
+    { encoding: "utf8", mode: 0o755 },
+  );
+  spawnDetached("/bin/bash", [scriptPath, String(runtime.pid), bundle, nextBundle]);
+}
+
+async function installWindowsUpdate(packagePath: string, workDir: string, runtime: UpdateRuntime): Promise<void> {
+  if (isWindowsNsisInstall(runtime.execPath)) {
+    spawnDetached(packagePath, ["/S", "--updated", "--force-run"]);
+    return;
+  }
+  const installDir = path.dirname(runtime.execPath);
+  assertWritableDirectory(installDir, "artmon cannot write to its install folder");
+  const extractDir = path.join(workDir, "extract");
+  fs.mkdirSync(extractDir, { recursive: true });
+  await runCommand("powershell.exe", [
+    "-NoProfile",
+    "-Command",
+    `Expand-Archive -LiteralPath ${JSON.stringify(packagePath)} -DestinationPath ${JSON.stringify(extractDir)} -Force`,
+  ]);
+  const nextRoot = findWindowsAppRoot(extractDir);
+  const scriptPath = path.join(workDir, "install-win.ps1");
+  fs.writeFileSync(
+    scriptPath,
+    `param([int]$ProcessId, [string]$CurrentDir, [string]$NextDir, [string]$ExeName)
+$ErrorActionPreference = "Stop"
+Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
+Copy-Item -Path (Join-Path $NextDir "*") -Destination $CurrentDir -Recurse -Force
+Start-Process -FilePath (Join-Path $CurrentDir $ExeName)
+`,
+    "utf8",
+  );
+  spawnDetached("powershell.exe", [
+    "-NoProfile",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-File",
+    scriptPath,
+    String(runtime.pid),
+    installDir,
+    nextRoot,
+    path.basename(runtime.execPath),
+  ]);
+}
+
+function findMacAppBundle(extractDir: string): string {
+  const direct = path.join(extractDir, `${PRODUCT_NAME}.app`);
+  if (fs.existsSync(direct)) {
+    return direct;
+  }
+  const match = fs.readdirSync(extractDir).find((name) => name.endsWith(".app"));
+  if (!match) {
+    throw new Error("The macOS update package did not contain artmon.app");
+  }
+  return path.join(extractDir, match);
+}
+
+function findWindowsAppRoot(extractDir: string): string {
+  if (fs.existsSync(path.join(extractDir, `${PRODUCT_NAME}.exe`))) {
+    return extractDir;
+  }
+  for (const name of fs.readdirSync(extractDir)) {
+    const candidate = path.join(extractDir, name);
+    if (fs.statSync(candidate).isDirectory() && fs.existsSync(path.join(candidate, `${PRODUCT_NAME}.exe`))) {
+      return candidate;
+    }
+  }
+  throw new Error("The Windows update package did not contain artmon.exe");
+}
+
+function comparePrereleasePart(left: string, right: string): number {
+  const leftNumeric = /^\d+$/.test(left);
+  const rightNumeric = /^\d+$/.test(right);
+  if (leftNumeric && rightNumeric) {
+    return Number(left) - Number(right);
+  }
+  if (leftNumeric) {
+    return -1;
+  }
+  if (rightNumeric) {
+    return 1;
+  }
+  return left.localeCompare(right);
+}
+
+async function fetchText(
+  url: string,
+  fetchImpl: UpdateFetch,
+  accept: string,
+): Promise<{ url: string; text: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetchImpl(url, {
+      headers: {
+        Accept: accept,
+        "User-Agent": "artmon-desktop",
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`GitHub release check failed with HTTP ${response.status}`);
+    }
+    return { url: response.url, text: await response.text() };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function withAssetChecksum(target: UpdateTarget, fetchImpl: UpdateFetch): Promise<ReleaseAsset> {
+  const sums = await fetchSha256Sums(target.version, fetchImpl);
+  const sha256 = sums.get(target.asset.name);
+  if (!sha256) {
+    throw new Error(`GitHub release ${target.version} has no checksum for ${target.asset.name}`);
+  }
+  return { ...target.asset, sha256 };
+}
+
+async function defaultUpdateFetch(
+  url: string,
+  init: { headers: Record<string, string>; signal: AbortSignal },
+): Promise<UpdateFetchResponse> {
+  const response = await fetch(url, init);
+  return {
+    ok: response.ok,
+    status: response.status,
+    headers: response.headers,
+    text: () => response.text(),
+    body: response.body,
+  };
+}
+
+function assertWritableDirectory(directory: string, message: string): void {
+  try {
+    fs.accessSync(directory, fs.constants.W_OK);
+  } catch {
+    throw new Error(message);
+  }
+}
+
+function spawnDetached(command: string, args: string[]): void {
+  const child = spawn(command, args, {
+    detached: true,
+    stdio: "ignore",
+  });
+  child.unref();
+}
+
+function runCommand(command: string, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: "ignore" });
+    child.on("error", (error) => {
+      reject(error);
+    });
+    child.on("exit", (code) => {
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      reject(new Error(`${command} exited with code ${code ?? "unknown"}`));
+    });
+  });
+}
+
+function onceDrain(file: fs.WriteStream): Promise<void> {
+  return new Promise((resolve, reject) => {
+    file.once("drain", resolve);
+    file.once("error", reject);
+  });
+}
+
+function closeWriteStream(file: fs.WriteStream): Promise<void> {
+  return new Promise((resolve, reject) => {
+    file.end(() => resolve());
+    file.once("error", reject);
+  });
+}
+
+function errorClass(error: unknown): string {
+  return error instanceof Error ? error.name : "Error";
+}

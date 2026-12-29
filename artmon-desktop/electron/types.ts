@@ -11,6 +11,35 @@ export type LoginStep =
   | "browser"
   | "authenticated";
 
+export type UpdatePhase =
+  | "idle"
+  | "checking"
+  | "current"
+  | "available"
+  | "downloading"
+  | "installing"
+  | "error";
+
+export interface UpdateStatus {
+  phase: UpdatePhase;
+  currentVersion: string;
+  latestVersion: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  error: string;
+  dismissed: boolean;
+  canInstall: boolean;
+}
+
+export type ThemePreference = "system" | "light" | "dark";
+
+export type ResolvedTheme = "light" | "dark";
+
+export interface ThemeState {
+  preference: ThemePreference;
+  resolved: ResolvedTheme;
+}
+
 export type RunOutcome = "success" | "auth_failure" | "upstream_change" | "partial_write" | "collection_failure";
 
 export interface Holding {

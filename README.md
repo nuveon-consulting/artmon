@@ -59,10 +59,10 @@ Investment fees and costs, and transaction costs, are usually deducted from inve
 
 artmon-desktop is an Electron application with an embedded SQLite database.
 
-- The **main process** owns the login state machine, the ART login window, ART HTTPS, cookie session, payload parsing, classification, SQLite schema, ingest, money handling, queries, and view-model assembly.
+- The **main process** owns the login state machine, the ART login window, ART HTTPS, cookie session, payload parsing, classification, SQLite schema, ingest, money handling, queries, view-model assembly, the stored light/dark theme preference, and GitHub Release update checks.
 - The **local SQLite database** is the system of record. History accumulates on this machine across successful collections. The UI reads from SQLite.
 - The **preload bridge** exposes a narrow IPC surface from renderer to main.
-- The **renderer** shows login status, data pages, and reports from a side menu. It does not receive ART passwords, one-time codes, or session cookies.
+- The **renderer** shows login status, data pages, and reports from a side menu. It does not receive ART passwords, one-time codes, or session cookies. The window follows the system light or dark appearance until the owner chooses Light or Dark; that choice is stored in the app’s user-data directory and restored on the next launch.
 
 Collection happens when the owner signs in, and again on an in-session refresh. Review and analysis happen in the desktop app against SQLite.
 
@@ -185,6 +185,8 @@ artmon/
       db.ts                    # SQLite schema, upserts, migrations
       query.ts                 # range queries and view models
       money.ts                 # decimal-string AUD amounts
+      preferences.ts           # stored light/dark theme preference
+      update.ts                # GitHub Release check, download, and install
     src/
       App.tsx                  # side menu shell, data pages, and reports
       components/              # shadcn/ui components and the app sidebar
@@ -222,7 +224,7 @@ npm start
 
 Each launch opens the local SQLite database and presents stored history. After the owner completes interactive ART login, the app collects from the portal and updates SQLite.
 
-`npm test` covers classification, identity, HTML/JSON parsing, CPI and cash-rate parsing, money handling, and SQLite ingest/query logic. Those tests must not call ART or the live RBA tables. After UI changes, run the Electron app and exercise login, collection, the side menu, the affected data pages and reports, and a date-range change.
+`npm test` covers classification, identity, HTML/JSON parsing, CPI and cash-rate parsing, money handling, update-release parsing, and SQLite ingest/query logic. Those tests must not call ART, the live RBA tables, or GitHub. After UI changes, run the Electron app and exercise login, collection, the side menu, the affected data pages and reports, and a date-range change.
 
 ## Packaged builds
 
@@ -232,6 +234,8 @@ GitHub Actions builds installable Electron artifacts for macOS on Apple Silicon 
 - Windows: NSIS installer `.exe` and `.zip` for `x64`
 
 The workflow runs on pushes to `master` and `main`, and on pull requests, when application code, tests, packaging, GitVersion, or the workflow itself change. Documentation and other non-code changes do not start a build. The workflow can also be started manually. GitVersion calculates the build version from git history, starting at `0.1.0`, and stamps that version into the packaged app and artifact names. Successful `master` and `main` builds are published to [GitHub Releases](https://github.com/nuveon-consulting/artmon/releases/latest). Pull-request builds stay on the workflow run as Actions artifacts. These CI builds are unsigned.
+
+A packaged app checks that GitHub Release on launch and every six hours. When a newer version is published, artmon shows an update notification. **Update now** downloads the matching package, checks the GitHub SHA-256 digest, and installs it: the macOS `.zip` replaces the running `.app`, a Windows NSIS install runs the newer `.exe`, and a Windows `.zip` copy is replaced in place. The app then restarts. Unpackaged `npm start` builds do not check for updates.
 
 Local packaging uses the same electron-builder configuration:
 
@@ -255,7 +259,7 @@ Packaged output is written to `artmon-desktop/release/`. SQLite stays in the Ele
 
 ## Status
 
-The initial artmon-desktop MVP is in place: official ART login in an Electron window, collection, SQLite history, and separate performance, fees, and contributions views with interactive charts. The unit prices chart shows the daily unit-price series for held options, independent of contributions and account fees. The CPI-adjusted unit prices chart offsets that series against current and historic CPI, with a trend line and effective annual real growth rate. The RBA-rate-adjusted unit prices chart offsets that series against the historic cash rate total return index. Fees, contributions, and tax are drawn together as separate bars.
+The initial artmon-desktop MVP is in place: official ART login in an Electron window, collection, SQLite history, and separate performance, fees, and contributions views with interactive charts. The unit prices chart shows the daily unit-price series for held options, independent of contributions and account fees. The CPI-adjusted unit prices chart offsets that series against current and historic CPI, with a trend line and effective annual real growth rate. The RBA-rate-adjusted unit prices chart offsets that series against the historic cash rate total return index. Fees, contributions, and tax are drawn together as separate bars. Packaged builds notify when a newer GitHub Release is available and can install that update from the app.
 
 ## Disclaimer
 

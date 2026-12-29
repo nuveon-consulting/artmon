@@ -8,8 +8,9 @@ import {
   TableProperties,
   Wallet,
 } from "lucide-react";
-import type { HistoryView } from "../../electron/types";
+import type { HistoryView, UpdateStatus } from "../../electron/types";
 import { DATA_PAGES, REPORT_PAGES, type AppPage } from "@/nav";
+import { updateBadgeLabel } from "@/components/update-banner";
 import { Badge } from "@/components/ui/badge";
 import {
   Sidebar,
@@ -44,10 +45,12 @@ const REPORT_ICONS = {
 export function AppSidebar({
   page,
   view,
+  update,
   onPage,
 }: {
   page: AppPage;
   view: HistoryView;
+  update: UpdateStatus | null;
   onPage: (page: AppPage) => void;
 }) {
   return (
@@ -114,9 +117,17 @@ export function AppSidebar({
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
-        <div className="flex items-center justify-between gap-2 px-2 py-1 group-data-[collapsible=icon]:hidden">
-          <span className="text-xs text-muted-foreground">Member Online</span>
-          <Badge variant={view.sessionActive ? "default" : "secondary"}>{sessionLabel(view)}</Badge>
+        <div className="grid gap-2 px-2 py-1 group-data-[collapsible=icon]:hidden">
+          {update ? (
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs text-muted-foreground">{update.currentVersion}</span>
+              {updateBadgeLabel(update) ? <Badge>{updateBadgeLabel(update)}</Badge> : null}
+            </div>
+          ) : null}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">Member Online</span>
+            <Badge variant={view.sessionActive ? "default" : "secondary"}>{sessionLabel(view)}</Badge>
+          </div>
         </div>
       </SidebarFooter>
       <SidebarRail />

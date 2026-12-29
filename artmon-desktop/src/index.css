@@ -126,6 +126,10 @@
     }
   html {
     @apply font-sans;
+    color-scheme: light;
+    }
+  html.dark {
+    color-scheme: dark;
     }
 }
 
@@ -360,4 +364,102 @@
 .chart .chart-line,
 .chart .chart-trend {
   fill: none;
+}
+
+.dark .swatch-a,
+.dark .chart-line.swatch-a,
+.dark .chart-point.swatch-a,
+.dark .chart-hit.swatch-a,
+.dark .chart-bar.swatch-a,
+.dark .chart-trend.swatch-a,
+.dark .swatch-unit-price,
+.dark .chart-line.swatch-unit-price,
+.dark .chart-hit.swatch-unit-price,
+.dark .chart-trend.swatch-unit-price,
+.dark .swatch-cpi-price,
+.dark .chart-line.swatch-cpi-price,
+.dark .chart-hit.swatch-cpi-price,
+.dark .chart-trend.swatch-cpi-price {
+  background: #7eb6e8;
+  fill: #7eb6e8;
+  stroke: #7eb6e8;
+  color: #7eb6e8;
+}
+
+.dark .swatch-b,
+.dark .chart-line.swatch-b,
+.dark .chart-point.swatch-b,
+.dark .chart-hit.swatch-b,
+.dark .chart-bar.swatch-b,
+.dark .chart-trend.swatch-b {
+  background: #90cdf4;
+  fill: #90cdf4;
+  stroke: #90cdf4;
+  color: #90cdf4;
+}
+
+.dark .swatch-c,
+.dark .chart-line.swatch-c,
+.dark .chart-point.swatch-c,
+.dark .chart-hit.swatch-c,
+.dark .chart-bar.swatch-c,
+.dark .chart-trend.swatch-c {
+  background: #81e6d9;
+  fill: #81e6d9;
+  stroke: #81e6d9;
+  color: #81e6d9;
+}
+
+.dark .swatch-d,
+.dark .chart-line.swatch-d,
+.dark .chart-point.swatch-d,
+.dark .chart-hit.swatch-d,
+.dark .chart-bar.swatch-d,
+.dark .chart-trend.swatch-d {
+  background: #d6bcfa;
+  fill: #d6bcfa;
+  stroke: #d6bcfa;
+  color: #d6bcfa;
+}
+
+.dark .swatch-unit-trend,
+.dark .chart-line.swatch-unit-trend,
+.dark .chart-hit.swatch-unit-trend,
+.dark .chart-trend.swatch-unit-trend,
+.dark .swatch-cpi-benchmark,
+.dark .chart-line.swatch-cpi-benchmark,
+.dark .chart-hit.swatch-cpi-benchmark,
+.dark .chart-trend.swatch-cpi-benchmark {
+  background: #fc8181;
+  fill: none;
+  stroke: #fc8181;
+  color: #fc8181;
+}
+
+.dark .swatch-cpi-trend,
+.dark .chart-line.swatch-cpi-trend,
+.dark .chart-hit.swatch-cpi-trend,
+.dark .chart-trend.swatch-cpi-trend {
+  background: #9ae6b4;
+  fill: none;
+  stroke: #9ae6b4;
+  color: #9ae6b4;
+}
+
+.dark .swatch-fee,
+.dark .chart-bar.swatch-fee {
+  background: #fc8181;
+  fill: #fc8181;
+}
+
+.dark .swatch-contrib,
+.dark .chart-bar.swatch-contrib {
+  background: #9ae6b4;
+  fill: #9ae6b4;
+}
+
+.dark .swatch-tax,
+.dark .chart-bar.swatch-tax {
+  background: #f6e05e;
+  fill: #f6e05e;
 }
