@@ -282,6 +282,7 @@ export function historyCharts(
   unitPriceHistory: UnitPricePoint[] = [],
   cpiHistory: CpiPoint[] = [],
   cashIndexHistory: CashIndexPoint[] = [],
+  withdrawals: LedgerRow[] = [],
 ): HistoryCharts {
   const unitPrices = unitPriceSeries(unitPriceHistory, snapshots);
   const cpiAdjusted = cpiAdjustedUnitPrices(unitPrices, cpiHistory);
@@ -304,6 +305,7 @@ export function historyCharts(
     fees: dailyTotals(fees),
     contributions: dailyTotals(contributions.filter((row) => row.kind === "contribution")),
     tax: dailyTotals(contributions.filter((row) => row.kind === "tax")),
+    withdrawals: dailyTotals(withdrawals),
     contributionEarnings: emptyContributionEarnings(),
     reconstructedEarnings: [],
     cpiAdjustedEarnings: [],
@@ -326,18 +328,20 @@ export function contributionEarningsSeries(
   unitPrices: UnitPricePoint[],
   snapshot: Snapshot | null,
   range: HistoryQuery,
-  options: { extrapolate?: boolean; balances?: BalancePoint[] } = {},
+  options: { extrapolate?: boolean; balances?: BalancePoint[]; withdrawals?: LedgerRow[] } = {},
 ): ContributionEarningsChart {
   const extrapolate = options.extrapolate !== false;
-  const values = snapshot ? reconstructAccountValues(contributionRows, feeRows, unitPrices, snapshot) : [];
+  const cashFlowRows = [...feeRows, ...(options.withdrawals ?? [])];
+  const values = snapshot ? reconstructAccountValues(contributionRows, cashFlowRows, unitPrices, snapshot) : [];
   const dailyContributions = dailyContributionTotals(contributionRows);
   const firstContributionDate = firstContributionHistoryDate(contributionRows);
-  const reconstructed = values.length > 0 ? reconstructedContributionEarnings(values, contributionRows, feeRows, dailyContributions) : [];
+  const reconstructed =
+    values.length > 0 ? reconstructedContributionEarnings(values, contributionRows, cashFlowRows, dailyContributions) : [];
   const estimated = extrapolate
     ? extrapolateContributionEarnings(
         reconstructed,
         contributionRows,
-        feeRows,
+        cashFlowRows,
         dailyContributions,
         firstContributionDate,
         options.balances ?? [],
@@ -970,6 +974,7 @@ function isAccountCashFlow(row: LedgerRow): boolean {
     case "tax":
     case "fee":
     case "insurance":
+    case "withdrawal":
       return true;
     case "performance":
     case "other":

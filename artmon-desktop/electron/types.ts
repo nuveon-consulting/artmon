@@ -4,6 +4,7 @@ export type LedgerKind =
   | "contribution"
   | "tax"
   | "insurance"
+  | "withdrawal"
   | "other";
 
 export type LoginStep =
@@ -208,6 +209,7 @@ export interface HistoryCharts {
   fees: ChartPoint[];
   contributions: ChartPoint[];
   tax: ChartPoint[];
+  withdrawals: ChartPoint[];
   contributionEarnings: ContributionEarningsChart;
   reconstructedEarnings: ChartPoint[];
   cpiAdjustedEarnings: ChartPoint[];

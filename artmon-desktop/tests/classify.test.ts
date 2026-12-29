@@ -64,6 +64,21 @@ test("classifies an insurance premium", () => {
   assert.equal(ledgerTable(row.kind), "fees");
 });
 
+test("classifies a compassionate-grounds withdrawal", () => {
+  const row = classifyTransaction(
+    {
+      date: "2020-04-30",
+      amount: "-100",
+      typeCode: "SWITHDRAW",
+      description: "Withdrawal - Compassionate grounds",
+    },
+    "2026-12-29T00:00:00Z",
+  );
+  assert.equal(row.kind, "withdrawal");
+  assert.equal(row.subtype, "withdrawal");
+  assert.equal(ledgerTable(row.kind), "withdrawals");
+});
+
 test("classifies a unit-price-only snapshot delta as performance", () => {
   const previous = snapshotFromPayloads({
     capturedAt: "2026-12-23T00:00:00Z",

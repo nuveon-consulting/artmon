@@ -16,6 +16,7 @@ function emptyCharts(): HistoryCharts {
     fees: [],
     contributions: [],
     tax: [],
+    withdrawals: [],
     contributionEarnings: { contributions: [], earnings: [], stacked: [], prior: [], total: [] },
     reconstructedEarnings: [],
     cpiAdjustedEarnings: [],
@@ -300,6 +301,17 @@ test("draws reconstructed earnings with RBA-adjusted earnings", () => {
   assert.match(html, /cash rate total return index of the first date/);
   assert.equal(pathXs(html, "swatch-account").length, 3);
   assert.equal(pathXs(html, "swatch-cpi-price").length, 3);
+});
+
+test("draws withdrawals on the fees, contributions and tax report", () => {
+  const charts = emptyCharts();
+  charts.fees = [{ date: "2026-12-15", amount: "-10" }];
+  charts.contributions = [{ date: "2026-12-10", amount: "500" }];
+  charts.tax = [{ date: "2026-12-10", amount: "-75" }];
+  charts.withdrawals = [{ date: "2020-04-30", amount: "-100" }];
+  const html = renderReport(charts, "movements", { fromDate: "2020-01-01", toDate: "2026-12-31" });
+  assert.match(html, /Withdrawals/);
+  assert.match(html, /swatch-withdraw/);
 });
 
 test("omits the earnings line when there is no earnings data", () => {

@@ -89,11 +89,16 @@ test("sums ledger amounts by date without mixing series", () => {
       row("2026-12-10", "500", "contribution", "employer_sg"),
       row("2026-12-10", "-75", "tax", "contributions_tax"),
     ],
+    [],
+    [],
+    [],
+    [row("2020-04-30", "-100", "withdrawal", "withdrawal")],
   );
   assert.equal(fees[0].amount, "-30");
   assert.equal(charts.fees[0].amount, "-30");
   assert.equal(charts.contributions[0].amount, "500");
   assert.equal(charts.tax[0].amount, "-75");
+  assert.equal(charts.withdrawals[0].amount, "-100");
   assert.equal(charts.unitPrices[0].points[0].amount, "100");
 });
 

@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { ledgerTable } from "./classify.js";
+import { isWithdrawalMovement, ledgerTable, withdrawalLedgerRow } from "./classify.js";
 import { compareMoney, negateMoney } from "./money.js";
 import type {
   BalancePoint,
@@ -76,6 +76,19 @@ CREATE TABLE IF NOT EXISTS contributions (
   raw_ref TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS withdrawals (
+  id TEXT PRIMARY KEY,
+  effective_date TEXT NOT NULL,
+  posted_at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  subtype TEXT NOT NULL,
+  amount TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  option_name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  raw_ref TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY,
   started_at TEXT NOT NULL,
@@ -119,6 +132,7 @@ CREATE TABLE IF NOT EXISTS cpi_history (
 CREATE INDEX IF NOT EXISTS idx_performance_date ON performance (effective_date);
 CREATE INDEX IF NOT EXISTS idx_fees_date ON fees (effective_date);
 CREATE INDEX IF NOT EXISTS idx_contributions_date ON contributions (effective_date);
+CREATE INDEX IF NOT EXISTS idx_withdrawals_date ON withdrawals (effective_date);
 CREATE INDEX IF NOT EXISTS idx_unit_price_date ON unit_price_history (price_date);
 CREATE INDEX IF NOT EXISTS idx_cpi_date ON cpi_history (period_date);
 
@@ -427,7 +441,8 @@ export class ArtmonDb {
       .prepare(
         `SELECT
            (SELECT COUNT(*) FROM contributions) +
-           (SELECT COUNT(*) FROM fees) AS count`,
+           (SELECT COUNT(*) FROM fees) +
+           (SELECT COUNT(*) FROM withdrawals) AS count`,
       )
       .get() as { count: number };
     return row.count > 0;
@@ -440,6 +455,8 @@ export class ArtmonDb {
            SELECT effective_date FROM contributions
            UNION ALL
            SELECT effective_date FROM fees
+           UNION ALL
+           SELECT effective_date FROM withdrawals
          )`,
       )
       .get() as { latest: string | null };
@@ -519,7 +536,11 @@ export class ArtmonDb {
       });
   }
 
-  ledgerRows(table: "performance" | "fees" | "contributions", fromDate: string, toDate: string): LedgerRow[] {
+  ledgerRows(
+    table: "performance" | "fees" | "contributions" | "withdrawals",
+    fromDate: string,
+    toDate: string,
+  ): LedgerRow[] {
     const rows = this.sqlite
       .prepare(
         `SELECT id, effective_date, posted_at, kind, subtype, amount, currency, option_name, description, raw_ref
@@ -600,6 +621,24 @@ export class ArtmonDb {
       this.sqlite.exec(`ALTER TABLE runs ADD COLUMN error_message TEXT NOT NULL DEFAULT ''`);
     }
     this.repairMisparsedStatementRows();
+    this.promoteUnclassifiedWithdrawals();
+  }
+
+  private promoteUnclassifiedWithdrawals(): void {
+    const runs = this.sqlite.prepare(`SELECT unclassified_json FROM runs`).all() as Array<{ unclassified_json: string }>;
+    for (const run of runs) {
+      let rows: LedgerRow[] = [];
+      try {
+        rows = JSON.parse(run.unclassified_json) as LedgerRow[];
+      } catch {
+        continue;
+      }
+      for (const row of rows) {
+        if (isWithdrawalMovement(row)) {
+          this.insertLedger(withdrawalLedgerRow(row));
+        }
+      }
+    }
   }
 
   private repairMisparsedStatementRows(): void {

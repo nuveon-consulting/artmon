@@ -66,7 +66,7 @@ function reportDescription(page: ReportPage): string {
     case "rba-adjusted":
       return "Unit prices and the same prices restated against the cash-rate index of the first date in this range.";
     case "movements":
-      return "Account fees, contributions, and contributions tax as separate series.";
+      return "Account fees, contributions, contributions tax, and withdrawals as separate series.";
     case "contribution-earnings":
       return "Earnings, contributions, and prior value stacked back from the current account balance. Each available series is shown even when reconstructed earnings start later. Prior value is omitted when contribution history starts from zero. Before reconstructed earnings begin, account value follows contributions and compounds between stored historic balances, so the estimated path meets each known balance and then the first reconstructed balance.";
     case "cpi-adjusted-portfolio":

@@ -400,6 +400,12 @@
   fill: #b7791f;
 }
 
+.swatch-withdraw,
+.chart-bar.swatch-withdraw {
+  background: #6b46c1;
+  fill: #6b46c1;
+}
+
 .chart-note,
 .chart-empty {
   color: var(--muted-foreground);
@@ -590,6 +596,12 @@
 .dark .chart-bar.swatch-tax {
   background: #f6e05e;
   fill: #f6e05e;
+}
+
+.dark .swatch-withdraw,
+.dark .chart-bar.swatch-withdraw {
+  background: #d6bcfa;
+  fill: #d6bcfa;
 }
 
 .dark .chart .chart-line,

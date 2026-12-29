@@ -14,7 +14,7 @@ const TYPE_CODE_KIND: Record<string, { kind: LedgerKind; subtype: string }> = {
   SFEE: { kind: "fee", subtype: "admin_fee" },
   SINSPREM: { kind: "insurance", subtype: "insurance_premium" },
   STAX: { kind: "tax", subtype: "contributions_tax" },
-  SWITHDRAW: { kind: "other", subtype: "withdrawal" },
+  SWITHDRAW: { kind: "withdrawal", subtype: "withdrawal" },
   SADDITIONAL: { kind: "other", subtype: "additional" },
 };
 
@@ -73,7 +73,9 @@ export function classifySnapshotDelta(
   return rows;
 }
 
-export function ledgerTable(kind: LedgerKind): "performance" | "fees" | "contributions" | "unclassified" {
+export function ledgerTable(
+  kind: LedgerKind,
+): "performance" | "fees" | "contributions" | "withdrawals" | "unclassified" {
   switch (kind) {
     case "performance":
       return "performance";
@@ -83,6 +85,8 @@ export function ledgerTable(kind: LedgerKind): "performance" | "fees" | "contrib
     case "contribution":
     case "tax":
       return "contributions";
+    case "withdrawal":
+      return "withdrawals";
     case "other":
       return "unclassified";
     default: {
@@ -90,6 +94,30 @@ export function ledgerTable(kind: LedgerKind): "performance" | "fees" | "contrib
       throw new Error(`Unhandled ledger kind: ${exhaustive}`);
     }
   }
+}
+
+export function isWithdrawalMovement(row: {
+  kind?: string;
+  subtype: string;
+  description: string;
+  rawRef: string;
+}): boolean {
+  if (row.kind === "withdrawal" || row.subtype === "withdrawal") {
+    return true;
+  }
+  if (row.rawRef.trim().toUpperCase() === "SWITHDRAW") {
+    return true;
+  }
+  const text = row.description.toLowerCase();
+  return text.includes("withdrawal") || text.includes("compassionate");
+}
+
+export function withdrawalLedgerRow(row: LedgerRow): LedgerRow {
+  return {
+    ...row,
+    kind: "withdrawal",
+    subtype: row.subtype && row.subtype !== "unclassified" ? row.subtype : "withdrawal",
+  };
 }
 
 function mapTransaction(txn: SourceTransaction): { kind: LedgerKind; subtype: string } {
@@ -117,8 +145,8 @@ function refineByDescription(
   if (text.includes("contribution tax adjustment") || text.includes("contributions tax")) {
     return { kind: "tax", subtype: "contributions_tax" };
   }
-  if (text.includes("compassionate")) {
-    return { kind: "other", subtype: "withdrawal" };
+  if (text.includes("compassionate") || text.includes("withdrawal")) {
+    return { kind: "withdrawal", subtype: "withdrawal" };
   }
   return mapped;
 }
@@ -145,6 +173,9 @@ function classifyByDescription(description: string): { kind: LedgerKind; subtype
   }
   if (text.includes("advice fee")) {
     return { kind: "fee", subtype: "advice_fee" };
+  }
+  if (text.includes("withdrawal") || text.includes("compassionate")) {
+    return { kind: "withdrawal", subtype: "withdrawal" };
   }
   return { kind: "other", subtype: "unclassified" };
 }

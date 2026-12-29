@@ -1,3 +1,4 @@
+import { isWithdrawalMovement } from "./classify.js";
 import type { ArtmonDb } from "./db.js";
 import { publicHistoryStatus } from "./public-history.js";
 import {
@@ -33,17 +34,33 @@ export function queryHistory(
   const performance = db.ledgerRows("performance", range.fromDate, range.toDate);
   const fees = db.ledgerRows("fees", range.fromDate, range.toDate);
   const contributions = db.ledgerRows("contributions", range.fromDate, range.toDate);
+  const withdrawals = db.ledgerRows("withdrawals", range.fromDate, range.toDate);
   const unitPrices = db.unitPricesInRange(range.fromDate, range.toDate);
   const cpiHistory = db.cpiHistory();
   const cashIndexHistory = db.cashIndexHistory();
-  const lastRun = db.latestRun();
+  const storedRun = db.latestRun();
+  const lastRun = storedRun
+    ? {
+        ...storedRun,
+        unclassified: storedRun.unclassified.filter((row) => !isWithdrawalMovement(row)),
+      }
+    : null;
   const persistedError =
     lastRun && lastRun.outcome !== "success" && lastRun.errorMessage ? lastRun.errorMessage : "";
-  const charts = historyCharts(snapshotSeries, fees, contributions, unitPrices, cpiHistory, cashIndexHistory);
+  const charts = historyCharts(
+    snapshotSeries,
+    fees,
+    contributions,
+    unitPrices,
+    cpiHistory,
+    cashIndexHistory,
+    withdrawals,
+  );
   const snapshotDate = snapshot?.unitPriceDate || snapshot?.balanceDate || range.toDate;
   const historyTo = snapshotDate > range.toDate ? snapshotDate : range.toDate;
   const contributionHistory = db.ledgerRows("contributions", "2000-01-01", historyTo);
   const feeHistory = db.ledgerRows("fees", "2000-01-01", historyTo);
+  const withdrawalHistory = db.ledgerRows("withdrawals", "2000-01-01", historyTo);
   const unitPriceHistory = db.unitPricesInRange("2000-01-01", historyTo);
   const balanceHistory = db.balanceHistoryInRange("2000-01-01", historyTo);
   charts.contributionEarnings = contributionEarningsSeries(
@@ -52,7 +69,7 @@ export function queryHistory(
     unitPriceHistory,
     snapshot,
     range,
-    { balances: balanceHistory },
+    { balances: balanceHistory, withdrawals: withdrawalHistory },
   );
   const reconstructedContributionEarnings = contributionEarningsSeries(
     contributionHistory,
@@ -60,7 +77,7 @@ export function queryHistory(
     unitPriceHistory,
     snapshot,
     range,
-    { extrapolate: false },
+    { extrapolate: false, withdrawals: withdrawalHistory },
   );
   const fullContributionEarnings = contributionEarningsSeries(
     contributionHistory,
@@ -71,7 +88,7 @@ export function queryHistory(
       fromDate: "2000-01-01",
       toDate: historyTo,
     },
-    { extrapolate: false },
+    { extrapolate: false, withdrawals: withdrawalHistory },
   );
   charts.reconstructedEarnings = reconstructedContributionEarnings.earnings;
   charts.cpiAdjustedEarnings = cpiAdjustedEarnings(reconstructedContributionEarnings.earnings, cpiHistory);

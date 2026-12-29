@@ -14,15 +14,16 @@ Discovered Member Online authentication and read APIs are documented in [`docs/a
 
 ART Super Savings balances are unitised. The account value is units held in each investment option multiplied by that option’s unit price. Unit prices are generally declared each business day, after investment fees, costs, and investment tax. Contributions, administration fees, insurance premiums, and tax are posted as account transactions.
 
-artmon records those movements in three ledgers so they can be analysed independently:
+artmon records those movements in separate ledgers so they can be analysed independently:
 
 | Series | What belongs here | Why it is separate |
 | --- | --- | --- |
 | **Performance** | Unit prices, units held, option allocations, market-driven change in account value, investment earnings after investment fees and costs | Shows how the invested balance moved, independent of money in or fees taken from the account |
 | **Fees** | Administration fees, insurance premiums, advice fees, and other costs deducted from the account | Makes the cost of holding the account visible over time |
 | **Contributions** | Employer SG, salary sacrifice, personal contributions, government co-contributions, rollovers in, and contributions tax | Shows money entering the account, distinct from investment return |
+| **Withdrawals** | Benefit payments and other money leaving the account, including compassionate-grounds withdrawals | Shows money leaving the account, distinct from fees and investment return |
 
-A **snapshot** stores the full account state at each successful collection: balance, holdings, allocations, and the latest known unit prices. Snapshots are the source of truth for reconstructing a point-in-time view. The three ledgers are derived from classified transactions and snapshot deltas.
+A **snapshot** stores the full account state at each successful collection: balance, holdings, allocations, and the latest known unit prices. Snapshots are the source of truth for reconstructing a point-in-time view. The ledgers are derived from classified transactions and snapshot deltas.
 
 Investment fees and costs, and transaction costs, are usually deducted from investment returns before the unit price is declared. They therefore appear in the performance series as part of net unit-price movement, unless ART later reports them as explicit account transactions. Administration fees and insurance premiums are deducted from the account and belong in the fees series.
 
@@ -68,7 +69,7 @@ Portal backends can change without notice. The ART HTTP client is isolated behin
 
 When the app starts, it opens the local database and presents whatever history is already in SQLite. Public CPI, cash-rate, and unit-price history can be downloaded without signing in to ART. After login, collection updates SQLite and the views query it again.
 
-The side menu opens Data pages for the snapshot, ledgers, public history, export, and collection log, and Reports pages for the charts. Reports include unit prices, CPI-adjusted and cash-rate-adjusted unit prices and earnings, reconstructed portfolio value, and fees, contributions, and tax.
+The side menu opens Data pages for the snapshot, ledgers, public history, export, and collection log, and Reports pages for the charts. Reports include unit prices, CPI-adjusted and cash-rate-adjusted unit prices and earnings, reconstructed portfolio value, and fees, contributions, tax, and withdrawals.
 
 The Export page writes the selected date range from SQLite to an Excel workbook or a CSV archive. Performance, fees, and contributions stay in separate sheets or files. Amounts are written as decimal strings. Export reads the local database and does not need an ART session.
 
@@ -92,9 +93,10 @@ SQLite holds the collected history the UI queries:
 | `performance` | Performance ledger rows |
 | `fees` | Fee ledger rows |
 | `contributions` | Contribution ledger rows |
+| `withdrawals` | Withdrawal ledger rows |
 | `runs` | Collection run logs |
 
-Keep performance, fees, and contributions in separate tables. Store money as `TEXT` decimal strings. Index ledger tables by `effective_date` and unique ledger `id`. Use UTC timestamps in `captured_at` and `posted_at`. If a correction is required, write a compensating record; do not rewrite history in place.
+Keep performance, fees, contributions, and withdrawals in separate tables. Store money as `TEXT` decimal strings. Index ledger tables by `effective_date` and unique ledger `id`. Use UTC timestamps in `captured_at` and `posted_at`. If a correction is required, write a compensating record; do not rewrite history in place.
 
 ## Local development
 

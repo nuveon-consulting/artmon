@@ -393,11 +393,12 @@ function renderMovementsChart(charts: HistoryCharts): string {
     { name: "Fees", swatch: "swatch-fee", points: charts.fees, kind: "bar" },
     { name: "Contributions", swatch: "swatch-contrib", points: charts.contributions, kind: "bar" },
     { name: "Tax", swatch: "swatch-tax", points: charts.tax, kind: "bar" },
+    { name: "Withdrawals", swatch: "swatch-withdraw", points: charts.withdrawals, kind: "bar" },
   ];
   const visible = series.filter((item) => item.points.length > 0);
   const dates = uniqueDates(visible);
   const note =
-    "Account fees, contributions, and contributions tax stay as separate bars. Each series uses its own scale so the amounts stay readable. These cash movements are not part of the unit-price series.";
+    "Account fees, contributions, contributions tax, and withdrawals stay as separate bars. Each series uses its own scale so the amounts stay readable. These cash movements are not part of the unit-price series.";
   if (dates.length === 0) {
     return `
       <figure class="chart" id="account-movements-chart">

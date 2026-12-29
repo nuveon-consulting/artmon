@@ -55,6 +55,7 @@ export function historyTables(db: ArtmonDb, range: HistoryQuery): ExportTable[] 
     ledgerTable("performance", db.ledgerRows("performance", range.fromDate, range.toDate)),
     ledgerTable("fees", db.ledgerRows("fees", range.fromDate, range.toDate)),
     ledgerTable("contributions", db.ledgerRows("contributions", range.fromDate, range.toDate)),
+    ledgerTable("withdrawals", db.ledgerRows("withdrawals", range.fromDate, range.toDate)),
     {
       name: "unit_prices",
       columns: ["option_code", "option_name", "price_date", "unit_price"],

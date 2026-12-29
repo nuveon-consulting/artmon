@@ -18,7 +18,7 @@ Read `README.md` before changing behaviour. The README is the product descriptio
 - Do not store ART passwords or one-time codes. Do not type them into an automated login form.
 - Do not commit credentials, tokens, cookies, the local SQLite file, or captured portal payloads that contain personal or financial data.
 - Do not log secrets, session tokens, MFA codes, balances, TFNs, or raw authenticated response bodies.
-- Keep performance, fees, and contributions as separate ledgers and separate SQLite tables. Do not collapse them into a single “balance change” series.
+- Keep performance, fees, contributions, and withdrawals as separate ledgers and separate SQLite tables. Do not collapse them into a single “balance change” series.
 - Store money as decimal strings. Do not use `f32` / `f64` / JavaScript `number` / SQLite `REAL` for AUD amounts.
 - Treat ART portal APIs as unstable and unofficial. Isolate them behind `electron/art/`.
 - SQLite is the system of record. History lives in the integrated local database.
@@ -49,6 +49,7 @@ Classification:
 - **Performance**: unit-price and holdings changes, investment earnings. Net of investment fees and costs that are already inside the unit price.
 - **Fees**: administration fees, insurance premiums, advice fees, and other costs deducted from the account.
 - **Contributions**: employer SG, salary sacrifice, personal contributions, co-contributions, rollovers in. Record contributions tax as `tax`, linked to the contribution when the portal distinguishes them.
+- **Withdrawals**: benefit payments and other money leaving the account, including compassionate-grounds withdrawals.
 - **Other**: anything that does not fit. Do not guess. Leave it unclassified and visible in the run log.
 
 A snapshot is written on every successful collection, even when no new transactions arrived. Ledgers append only new, identified movements.
@@ -92,14 +93,14 @@ Collection exists to load ART portal data into SQLite. The owner starts it by si
 - A snapshot is written on every successful collection.
 - Ledger upserts are keyed by ledger `id`, so a repeat collection does not duplicate rows.
 - If ART is unreachable, open the app on existing SQLite data and surface that collection failed.
-- After collection, presentation queries SQLite. Views stay split: performance, fees, and contributions are not merged into one undifferentiated table.
+- After collection, presentation queries SQLite. Views stay split: performance, fees, contributions, and withdrawals are not merged into one undifferentiated table.
 
 ## Testing
 
 - `npm test` covers classification, identity, ART payload parsing, money handling, history export, update-release parsing, and SQLite ingest/query logic. These tests must not call ART or GitHub. Update tests use a fixture release feed rather than a hardcoded repository.
 - SQLite tests use an in-memory or temporary database with fixture JSON and HTML.
 - Fixture JSON and HTML use fake member numbers, fake names, and round amounts.
-- Classification tests should include at least: employer contribution, contributions tax, admin fee, insurance premium, and a unit-price-only snapshot delta.
+- Classification tests should include at least: employer contribution, contributions tax, admin fee, insurance premium, withdrawal, and a unit-price-only snapshot delta.
 - Ingest tests should cover: first collection, duplicate ledger id ignored, and snapshot written when no new transactions arrived.
 - After UI changes, run the Electron app and exercise login, collection, the side menu, the affected data pages and reports, and a date-range change against the local database.
 

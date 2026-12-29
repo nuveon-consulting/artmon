@@ -376,7 +376,7 @@ function CollectionPage({
         <Card>
           <CardHeader>
             <CardTitle>Unclassified movements</CardTitle>
-            <CardDescription>These rows did not match a performance, fee, or contribution rule.</CardDescription>
+            <CardDescription>These rows did not match a performance, fee, contribution, or withdrawal rule.</CardDescription>
           </CardHeader>
           <CardContent>
             <Table>

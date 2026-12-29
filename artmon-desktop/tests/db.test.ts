@@ -170,13 +170,22 @@ test("returns snapshot history and separate chart series for the selected range"
     },
     snapshot.capturedAt,
   );
-  db.ingestCollection(snapshot, [fee, contribution, tax], {
+  const withdrawal = classifyTransaction(
+    {
+      date: "2026-12-20",
+      amount: "-100",
+      typeCode: "SWITHDRAW",
+      description: "Withdrawal - Compassionate grounds",
+    },
+    snapshot.capturedAt,
+  );
+  db.ingestCollection(snapshot, [fee, contribution, tax, withdrawal], {
     id: "run:1",
     startedAt: snapshot.capturedAt,
     finishedAt: snapshot.capturedAt,
     outcome: "success",
     snapshotCount: 1,
-    ledgerCount: 3,
+    ledgerCount: 4,
     errorClass: "",
     errorMessage: "",
     unclassified: [],
@@ -188,12 +197,14 @@ test("returns snapshot history and separate chart series for the selected range"
   assert.equal(inRange.charts.fees[0]?.amount, "-10");
   assert.equal(inRange.charts.contributions[0]?.amount, "500");
   assert.equal(inRange.charts.tax[0]?.amount, "-75");
+  assert.equal(inRange.charts.withdrawals[0]?.amount, "-100");
   assert.ok(inRange.charts.contributionEarnings.contributions.length > 0);
   assert.equal(inRange.charts.contributionEarnings.contributions[0]?.date, "2026-12-10");
   assert.equal(inRange.charts.contributionEarnings.earnings.length, 0);
   assert.equal(outOfRange.snapshotSeries.length, 0);
   assert.equal(outOfRange.charts.fees.length, 0);
   assert.equal(outOfRange.charts.contributions.length, 0);
+  assert.equal(outOfRange.charts.withdrawals.length, 0);
   db.close();
   fs.unlinkSync(file);
 });
@@ -395,5 +406,44 @@ test("compensates implausible statement fees without rewriting the original rows
   assert.equal(fees.filter((row) => row.description === "Insurance premium").length, 1);
   assert.equal(repaired.getState("statements_backfilled"), "");
   repaired.close();
+  fs.unlinkSync(file);
+});
+
+test("promotes a previously unclassified withdrawal into the withdrawals ledger", () => {
+  const { db, file } = tempDb();
+  db.recordRun({
+    id: "run:withdraw",
+    startedAt: "2026-12-29T01:00:00Z",
+    finishedAt: "2026-12-29T01:00:00Z",
+    outcome: "success",
+    snapshotCount: 1,
+    ledgerCount: 0,
+    errorClass: "",
+    errorMessage: "",
+    unclassified: [
+      {
+        id: "txn:withdraw-1",
+        effectiveDate: "2020-04-30",
+        postedAt: "2026-12-29T01:00:00Z",
+        kind: "other",
+        subtype: "withdrawal",
+        amount: "-100",
+        currency: "AUD",
+        optionName: "",
+        description: "Withdrawal - Compassionate grounds",
+        rawRef: "SWITHDRAW",
+      },
+    ],
+  });
+  db.close();
+  const promoted = new ArtmonDb(file);
+  const rows = promoted.ledgerRows("withdrawals", "2020-01-01", "2020-12-31");
+  const view = queryHistory(promoted, { fromDate: "2020-01-01", toDate: "2020-12-31" }, "signed_out", false, "");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.kind, "withdrawal");
+  assert.equal(rows[0]?.amount, "-100");
+  assert.equal(view.charts.withdrawals[0]?.amount, "-100");
+  assert.equal(view.lastRun?.unclassified.length, 0);
+  promoted.close();
   fs.unlinkSync(file);
 });

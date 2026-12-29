@@ -91,6 +91,7 @@ test("keeps performance, fees, and contributions in separate export tables", () 
     "performance",
     "fees",
     "contributions",
+    "withdrawals",
     "unit_prices",
     "cpi",
     "cash_rates",
@@ -159,6 +160,7 @@ test("writes an Excel workbook with separate ledger sheets and string amounts", 
   assert.match(workbook, /name="performance"/);
   assert.match(workbook, /name="fees"/);
   assert.match(workbook, /name="contributions"/);
+  assert.match(workbook, /name="withdrawals"/);
   const contributionSheet =
     entries.find((entry) => entry.name === "xl/worksheets/sheet6.xml")?.data.toString("utf8") ?? "";
   assert.match(contributionSheet, /t="inlineStr"/);
@@ -173,7 +175,7 @@ test("writes the chosen export file from SQLite", () => {
   seedHistory(db);
   const xlsxPath = path.join(os.tmpdir(), `artmon-history-${Date.now()}.xlsx`);
   const written = writeHistoryExport(db, { fromDate: "2026-12-01", toDate: "2026-12-31" }, "xlsx", xlsxPath);
-  assert.equal(written.tableCount, 10);
+  assert.equal(written.tableCount, 11);
   assert.equal(written.rowCount > 0, true);
   assert.equal(fs.existsSync(xlsxPath), true);
   assert.equal(defaultExportFileName("csv", new Date("2026-12-29T00:00:00Z")), "artmon-history-2026-12-29.zip");

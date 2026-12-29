@@ -26,7 +26,8 @@ These movements stay out of the contributions ledger:
 | Unit-price and holdings changes | Performance |
 | Administration fees and advice fees | Fees |
 | Insurance premiums | Fees |
-| Insurance proceeds, withdrawals, roll-outs, and other unmatched items | Unclassified, visible in the collection run log |
+| Withdrawals, including compassionate-grounds payments | Withdrawals ledger, shown on the fees, contributions, and tax report |
+| Insurance proceeds, roll-outs, and other unmatched items | Unclassified, visible in the collection run log |
 
 Do not guess a classification. If a transaction does not match a known type code or description, leave it unclassified.
 
