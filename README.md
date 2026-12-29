@@ -162,6 +162,8 @@ Implementation follows this layout:
 artmon/
   README.md
   AGENTS.md
+  .github/workflows/
+    build.yml                  # macOS Apple Silicon and Windows Electron builds
   scripts/
     setup-dev.sh               # Homebrew-first local tool setup
   artmon-desktop/
@@ -218,7 +220,24 @@ Each launch opens the local SQLite database and presents stored history. After t
 
 `npm test` covers classification, identity, HTML/JSON parsing, CPI and cash-rate parsing, money handling, and SQLite ingest/query logic. Those tests must not call ART or the live RBA tables. After UI changes, run the Electron app and exercise login, collection, and the affected views.
 
-artmon-desktop is packaged and installed locally as an Electron app, with SQLite embedded in the app.
+## Packaged builds
+
+GitHub Actions builds installable Electron artifacts for macOS on Apple Silicon and for Windows:
+
+- macOS: `.dmg` and `.zip` for `arm64`, built on an Apple Silicon runner
+- Windows: NSIS installer `.exe` and `.zip` for `x64`
+
+The workflow runs on pushes to `master` and `main`, on pull requests, and when started manually. Download the artifacts from the workflow run. These CI builds are unsigned.
+
+Local packaging uses the same electron-builder configuration:
+
+```bash
+cd artmon-desktop
+npm run pack:mac    # Apple Silicon Mac
+npm run pack:win    # Windows x64, from a Windows machine
+```
+
+Packaged output is written to `artmon-desktop/release/`. SQLite stays in the Electron user-data directory, outside the app bundle.
 
 ## Security and privacy
 
