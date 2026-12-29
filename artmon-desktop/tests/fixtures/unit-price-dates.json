@@ -1,0 +1,7 @@
+{
+  "effectiveDates": [
+    { "fundCode": "BAL", "minDate": "2026-12-21T00:00:00", "maxDate": "2026-12-23T00:00:00" }
+  ],
+  "leastMinDate": "2026-12-21T00:00:00",
+  "leastMaxDate": "2026-12-23T00:00:00"
+}

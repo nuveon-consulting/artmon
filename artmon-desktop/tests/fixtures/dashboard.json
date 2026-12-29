@@ -1,0 +1,28 @@
+{
+  "status": "success",
+  "membershipNumber": "M-10001",
+  "preferredName": "Alex",
+  "investmentEarnings": "1200.00",
+  "investmentEarningsFromDate": "2025-12-24",
+  "investmentEarningsToDate": "2026-12-23",
+  "contributions": "5000.00",
+  "contributionCap": "30000.00",
+  "memberNumbers": [
+    {
+      "accounts": [
+        {
+          "accountName": "Super Savings",
+          "accountNumber": "A-20002",
+          "productCode": "SOL",
+          "accountType": "Accumulation",
+          "balanceAmount": "100000.00",
+          "balanceDate": "2026-12-23",
+          "historicalBalances": [
+            { "balanceDate": "2026-11-30", "balanceAmount": "99000.00" },
+            { "balanceDate": "2026-12-23", "balanceAmount": "100000.00" }
+          ]
+        }
+      ]
+    }
+  ]
+}

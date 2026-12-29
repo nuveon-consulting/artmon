@@ -3,6 +3,7 @@
 # Prefers Homebrew for Node.js, npm, and TypeScript.
 # Electron is installed with npm: the Homebrew electron cask is disabled
 # because it does not pass the macOS Gatekeeper check.
+# ART login uses an Electron window.
 
 set -euo pipefail
 

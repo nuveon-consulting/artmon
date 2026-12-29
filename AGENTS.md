@@ -20,15 +20,15 @@ This repository may still be documentation-only. When scaffolding, follow the la
 
 - Monitor only the account owner’s own ART membership.
 - Do not add features that access another person’s account, bypass ART authentication or MFA, or scrape unrelated ART systems.
-- artmon-desktop guides the owner through interactive ART login. The owner enters the SMS or email one-time code in the app. Do not read a mailbox to obtain that code, and do not treat any stored secret as permission to skip MFA.
-- Do not store ART passwords or one-time codes. Discard them after the login step that needs them.
+- artmon-desktop opens the official ART login page. The owner completes member number or email, password, and the SMS or email one-time code on ART’s own pages. Do not read a mailbox to obtain that code, and do not treat any stored secret as permission to skip MFA.
+- Do not store ART passwords or one-time codes. Do not type them into an automated login form.
 - Do not commit credentials, tokens, cookies, the local SQLite file, or captured portal payloads that contain personal or financial data.
 - Do not log secrets, session tokens, MFA codes, balances, TFNs, or raw authenticated response bodies.
 - Keep performance, fees, and contributions as separate ledgers and separate SQLite tables. Do not collapse them into a single “balance change” series.
 - Store money as decimal strings. Do not use `f32` / `f64` / JavaScript `number` / SQLite `REAL` for AUD amounts.
 - Treat ART portal APIs as unstable and unofficial. Isolate them behind `electron/art/`.
 - SQLite is the system of record. History lives in the integrated local database.
-- Application logic belongs in the Electron main process. The renderer presents views and collects login input.
+- Application logic belongs in the Electron main process. The renderer presents views. The owner signs in on ART’s own login page.
 - Keep the ART cookie session, SQLite access, ART HTTP, parsing, classification, and queries in the main process.
 - Enable `contextIsolation`, disable `nodeIntegration`, and expose only a narrow preload bridge to the renderer.
 
@@ -40,7 +40,7 @@ This repository may still be documentation-only. When scaffolding, follow the la
 | Desktop host | Electron |
 | System of record | SQLite integrated in the app |
 | Desktop I/O | Main-process ART HTTP, SQLite, and the in-memory cookie session |
-| Desktop UI | Renderer login wizard and history views, via a narrow preload bridge |
+| Desktop UI | Renderer login status and history views, via a narrow preload bridge |
 
 Do not introduce a remote SQL server, object store, background collection service, Rust, or WebAssembly. SQLite is the local database and the system of record. Node.js is the runtime for the Electron app.
 
@@ -59,12 +59,14 @@ When code exists, keep these boundaries.
 | `electron/main.ts` | App lifecycle, window creation, IPC handlers, SQLite file location |
 | `electron/preload.ts` | Narrow, typed bridge from renderer to main |
 | `electron/auth.ts` | Login state machine, cookie session, session validity |
+| `electron/chrome.ts` | ART login window and in-memory cookie session |
+| `electron/collect.ts` | Collection orchestration after login |
 | `electron/art/` | ART HTTP client, request/response types, JSON and HTML parsing |
 | `electron/classify.ts` | Map ART transactions and snapshot deltas onto ledger kinds |
 | `electron/db.ts` | SQLite schema, upserts, migrations |
 | `electron/query.ts` | Range queries and separate view models |
 | `electron/money.ts` | Decimal-string AUD amounts |
-| `src/views/` | Login wizard and history views |
+| `src/views/` | Login status and history views |
 
 `electron/main.ts` wires IPC to these modules. It does not contain portal URLs, classification rules, or SQL. After ingest, views query SQLite.
 
@@ -89,11 +91,12 @@ A local collection watermark may record the last successful collection time. Adv
 
 Follow [`docs/art-member-portal.md`](docs/art-member-portal.md). Member Online uses a cookie session, not a refresh token. Login is member number or email, password, then a 6-digit SMS or email code. Portal JSON calls use cookies and, for POSTs, `__RequestVerificationToken`.
 
-- Guide the owner through the login steps in the desktop UI.
-- The owner enters the one-time code in the app. SMS and email delivery are both acceptable.
-- Submit the code to ART, then discard it. Do not log the code.
-- Keep the session cookie jar in the Electron main process for the current app run. The next launch asks the owner to sign in again.
-- Reuse `GET /api/keepsessionalive` only while the session is still valid.
+- Open the official ART login page in an Electron window. The owner completes login, including any Imperva or captcha check and the one-time code, on ART’s pages.
+- Do not automate the ART login form, hide browser automation, or bypass Imperva or MFA. If login does not complete, fail closed and return to login.
+- SMS and email delivery are both acceptable because the owner is present.
+- Do not log the one-time code, password, or cookies.
+- Keep the session cookie jar in an in-memory Electron session for the current app run. The next launch asks the owner to sign in again.
+- Reuse `GET /api/keepsessionalive` only as a weak session hint. Confirm login with a signed-in Member Online URL and a JSON dashboard read. Keep-alive can return `"Success"` before login.
 - On auth failure, missing code, session expiry, or Imperva block, record a failed collection and return to login. Do not write a snapshot that looks successful.
 - Do not implement MFA bypass, token theft, credential stuffing, or mailbox OTP extraction.
 - Do not hard-code secrets. Do not put real portal responses in tests; use fixtures with invented figures.

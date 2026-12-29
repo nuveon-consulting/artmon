@@ -1,0 +1,268 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { classifyTransaction } from "../electron/classify.js";
+import { ArtmonDb } from "../electron/db.js";
+import { snapshotFromPayloads } from "../electron/art/parse-json.js";
+import { queryHistory } from "../electron/query.js";
+import dashboard from "./fixtures/dashboard.json";
+import investment from "./fixtures/investment.json";
+
+function tempDb(): { db: ArtmonDb; file: string } {
+  const file = path.join(os.tmpdir(), `artmon-test-${Date.now()}-${Math.random()}.sqlite`);
+  return { db: new ArtmonDb(file), file };
+}
+
+test("ingests the first collection", () => {
+  const { db, file } = tempDb();
+  const snapshot = snapshotFromPayloads({
+    capturedAt: "2026-12-29T01:00:00Z",
+    dashboard,
+    accounts: dashboard,
+    investment,
+    investmentDetails: {},
+  });
+  const contribution = classifyTransaction(
+    {
+      date: "2026-12-10",
+      amount: "500",
+      typeCode: "EMPCONTRIB",
+      description: "Employer contribution",
+    },
+    snapshot.capturedAt,
+  );
+  db.ingestCollection(snapshot, [contribution], {
+    id: "run:1",
+    startedAt: snapshot.capturedAt,
+    finishedAt: snapshot.capturedAt,
+    outcome: "success",
+    snapshotCount: 1,
+    ledgerCount: 1,
+    errorClass: "",
+    errorMessage: "",
+    unclassified: [],
+  });
+  const view = queryHistory(db, { fromDate: "2026-07-01", toDate: "2026-12-31" }, "signed_out", false, "");
+  assert.equal(view.snapshot?.accountBalance, "100000");
+  assert.equal(view.contributions.length, 1);
+  db.close();
+  fs.unlinkSync(file);
+});
+
+test("ignores a duplicate ledger id", () => {
+  const { db, file } = tempDb();
+  const snapshot = snapshotFromPayloads({
+    capturedAt: "2026-12-29T01:00:00Z",
+    dashboard,
+    accounts: dashboard,
+    investment,
+    investmentDetails: {},
+  });
+  const contribution = classifyTransaction(
+    {
+      date: "2026-12-10",
+      amount: "500",
+      typeCode: "EMPCONTRIB",
+      description: "Employer contribution",
+    },
+    snapshot.capturedAt,
+  );
+  const run = {
+    id: "run:1",
+    startedAt: snapshot.capturedAt,
+    finishedAt: snapshot.capturedAt,
+    outcome: "success" as const,
+    snapshotCount: 1,
+    ledgerCount: 1,
+    errorClass: "",
+    errorMessage: "",
+    unclassified: [],
+  };
+  db.ingestCollection(snapshot, [contribution], run);
+  db.ingestCollection({ ...snapshot, id: "snap:2", capturedAt: "2026-12-29T02:00:00Z" }, [contribution], {
+    ...run,
+    id: "run:2",
+  });
+  const view = queryHistory(db, { fromDate: "2026-07-01", toDate: "2026-12-31" }, "signed_out", false, "");
+  assert.equal(view.contributions.length, 1);
+  db.close();
+  fs.unlinkSync(file);
+});
+
+test("writes a snapshot when no new transactions arrived", () => {
+  const { db, file } = tempDb();
+  const first = snapshotFromPayloads({
+    capturedAt: "2026-12-29T01:00:00Z",
+    dashboard,
+    accounts: dashboard,
+    investment,
+    investmentDetails: {},
+  });
+  db.ingestCollection(first, [], {
+    id: "run:1",
+    startedAt: first.capturedAt,
+    finishedAt: first.capturedAt,
+    outcome: "success",
+    snapshotCount: 1,
+    ledgerCount: 0,
+    errorClass: "",
+    errorMessage: "",
+    unclassified: [],
+  });
+  const second = { ...first, id: "snap:2", capturedAt: "2026-12-29T03:00:00Z" };
+  db.ingestCollection(second, [], {
+    id: "run:2",
+    startedAt: second.capturedAt,
+    finishedAt: second.capturedAt,
+    outcome: "success",
+    snapshotCount: 1,
+    ledgerCount: 0,
+    errorClass: "",
+    errorMessage: "",
+    unclassified: [],
+  });
+  const view = queryHistory(db, { fromDate: "2026-07-01", toDate: "2026-12-31" }, "signed_out", false, "");
+  assert.equal(view.snapshot?.capturedAt, "2026-12-29T03:00:00Z");
+  db.close();
+  fs.unlinkSync(file);
+});
+
+test("returns snapshot history and separate chart series for the selected range", () => {
+  const { db, file } = tempDb();
+  const snapshot = snapshotFromPayloads({
+    capturedAt: "2026-12-29T01:00:00Z",
+    dashboard,
+    accounts: dashboard,
+    investment,
+    investmentDetails: {},
+  });
+  const fee = classifyTransaction(
+    {
+      date: "2026-12-15",
+      amount: "-10",
+      typeCode: "SFEE",
+      description: "Administration fee - Flat fee",
+    },
+    snapshot.capturedAt,
+  );
+  const contribution = classifyTransaction(
+    {
+      date: "2026-12-10",
+      amount: "500",
+      typeCode: "EMPCONTRIB",
+      description: "Employer contribution",
+    },
+    snapshot.capturedAt,
+  );
+  const tax = classifyTransaction(
+    {
+      date: "2026-12-10",
+      amount: "-75",
+      typeCode: "STAX",
+      description: "Contributions tax",
+    },
+    snapshot.capturedAt,
+  );
+  db.ingestCollection(snapshot, [fee, contribution, tax], {
+    id: "run:1",
+    startedAt: snapshot.capturedAt,
+    finishedAt: snapshot.capturedAt,
+    outcome: "success",
+    snapshotCount: 1,
+    ledgerCount: 3,
+    errorClass: "",
+    errorMessage: "",
+    unclassified: [],
+  });
+  const inRange = queryHistory(db, { fromDate: "2026-12-01", toDate: "2026-12-31" }, "signed_out", false, "");
+  const outOfRange = queryHistory(db, { fromDate: "2026-01-01", toDate: "2026-06-30" }, "signed_out", false, "");
+  assert.equal(inRange.snapshotSeries.length, 1);
+  assert.equal(inRange.charts.unitPrices[0]?.points[0]?.amount, "100");
+  assert.equal(inRange.charts.fees[0]?.amount, "-10");
+  assert.equal(inRange.charts.contributions[0]?.amount, "500");
+  assert.equal(inRange.charts.tax[0]?.amount, "-75");
+  assert.equal(outOfRange.snapshotSeries.length, 0);
+  assert.equal(outOfRange.charts.fees.length, 0);
+  assert.equal(outOfRange.charts.contributions.length, 0);
+  db.close();
+  fs.unlinkSync(file);
+});
+
+test("charts stored daily unit prices", () => {
+  const { db, file } = tempDb();
+  const snapshot = snapshotFromPayloads({
+    capturedAt: "2026-12-29T01:00:00Z",
+    dashboard,
+    accounts: dashboard,
+    investment,
+    investmentDetails: {},
+  });
+  db.upsertUnitPrices(
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-21", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-22", unitPrice: "100.5" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "101" },
+    ],
+    snapshot.capturedAt,
+  );
+  db.ingestCollection(snapshot, [], {
+    id: "run:perf",
+    startedAt: snapshot.capturedAt,
+    finishedAt: snapshot.capturedAt,
+    outcome: "success",
+    snapshotCount: 1,
+    ledgerCount: 0,
+    errorClass: "",
+    errorMessage: "",
+    unclassified: [],
+  });
+  const view = queryHistory(db, { fromDate: "2026-12-21", toDate: "2026-12-23" }, "signed_out", false, "");
+  assert.equal(view.charts.unitPrices[0]?.points.length, 3);
+  assert.equal(view.charts.unitPrices[0]?.points[0]?.amount, "100");
+  assert.equal(view.charts.unitPrices[0]?.points[2]?.amount, "101");
+  db.close();
+  fs.unlinkSync(file);
+});
+
+test("charts unit prices offset by stored CPI", () => {
+  const { db, file } = tempDb();
+  const snapshot = snapshotFromPayloads({
+    capturedAt: "2026-12-29T01:00:00Z",
+    dashboard,
+    accounts: dashboard,
+    investment,
+    investmentDetails: {},
+  });
+  db.upsertUnitPrices(
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-06-30", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-09-30", unitPrice: "110" },
+    ],
+    snapshot.capturedAt,
+  );
+  db.upsertCpi(
+    [
+      { date: "2026-06-30", indexValue: "100", frequency: "monthly" },
+      { date: "2026-09-30", indexValue: "110", frequency: "monthly" },
+    ],
+    snapshot.capturedAt,
+  );
+  db.ingestCollection(snapshot, [], {
+    id: "run:cpi",
+    startedAt: snapshot.capturedAt,
+    finishedAt: snapshot.capturedAt,
+    outcome: "success",
+    snapshotCount: 1,
+    ledgerCount: 0,
+    errorClass: "",
+    errorMessage: "",
+    unclassified: [],
+  });
+  const view = queryHistory(db, { fromDate: "2026-06-30", toDate: "2026-09-30" }, "signed_out", false, "");
+  assert.equal(view.charts.cpiAdjustedUnitPrices[0]?.points[0]?.amount, "110");
+  assert.equal(view.charts.cpiAdjustedUnitPrices[0]?.points[1]?.amount, "110");
+  db.close();
+  fs.unlinkSync(file);
+});

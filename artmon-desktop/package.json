@@ -1,0 +1,26 @@
+{
+  "name": "artmon-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local ART super monitor",
+  "main": "dist/electron/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.renderer.json && node scripts/copy-static.js",
+    "prestart": "npx @electron/rebuild -f -w better-sqlite3",
+    "start": "npm run build && electron .",
+    "pretest": "npm rebuild better-sqlite3",
+    "test": "tsc -p tsconfig.test.json && node scripts/copy-fixtures.js && node --test dist-test/tests/*.test.js",
+    "rebuild": "npx @electron/rebuild -f -w better-sqlite3"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@electron/rebuild": "^4.2.1",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.12",
+    "better-sqlite3": "^13.2.0",
+    "electron": "^45.8.2",
+    "typescript": "^7.1.2"
+  }
+}

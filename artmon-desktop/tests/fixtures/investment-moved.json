@@ -1,0 +1,23 @@
+{
+  "status": "success",
+  "accounts": [
+    {
+      "balanceAmount": "101000.00",
+      "balanceDate": "2026-12-24",
+      "accountUnitHoldings": [
+        {
+          "investmentOptionCode": "BAL",
+          "investmentOptionDescription": "Balanced",
+          "numberOfUnits": "1000.00",
+          "marketValueAmount": "101000.00",
+          "allocationPercentage": "100",
+          "unitPrice": {
+            "unitPriceDate": "2026-12-24",
+            "sellPrice": "101.00",
+            "stockPrice": "101.00"
+          }
+        }
+      ]
+    }
+  ]
+}

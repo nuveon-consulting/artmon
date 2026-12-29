@@ -31,12 +31,12 @@ Investment fees and costs, and transaction costs, are usually deducted from inve
 ```text
                     artmon-desktop (Electron / TypeScript)
                ┌─────────────────────────────────────┐
-  Owner login  │  login wizard                       │
-  ───────────► │  1. member number or email          │
-               │  2. password                        │
-               │  3. owner enters SMS or email code  │
+  Owner login  │  Open ART login                     │
+  ───────────► │  owner signs in on the official     │
+               │  Member Online page, including MFA  │
                │                                     │
-               │  main process: ART HTTPS, SQLite,   │
+               │  main process: ART login window,    │
+               │                ART HTTPS, SQLite,   │
                │                auth, parse,         │
                │                classify, query      │
                │  local SQLite: system of record     │
@@ -59,10 +59,10 @@ Investment fees and costs, and transaction costs, are usually deducted from inve
 
 artmon-desktop is an Electron application with an embedded SQLite database.
 
-- The **main process** owns the login state machine, ART HTTPS, cookie session, payload parsing, classification, SQLite schema, ingest, money handling, queries, and view-model assembly.
+- The **main process** owns the login state machine, the ART login window, ART HTTPS, cookie session, payload parsing, classification, SQLite schema, ingest, money handling, queries, and view-model assembly.
 - The **local SQLite database** is the system of record. History accumulates on this machine across successful collections. The UI reads from SQLite.
 - The **preload bridge** exposes a narrow IPC surface from renderer to main.
-- The **renderer** shows the login wizard and history views. After submit, it does not receive ART passwords, one-time codes, or session cookies.
+- The **renderer** shows login status and history views. It does not receive ART passwords, one-time codes, or session cookies.
 
 Collection happens when the owner signs in, and again on an in-session refresh. Review and analysis happen in the desktop app against SQLite.
 
@@ -74,6 +74,8 @@ Each successful collection:
 2. Fetches the current account snapshot and transactions available from the portal.
 3. Classifies each new transaction into performance, fees, contributions, tax, insurance, or other.
 4. Writes a snapshot, upserts ledger records, and records the collection outcome.
+5. Fetches daily public unit prices for the held options and stores them for the unit prices chart.
+6. Refreshes current monthly CPI and historic quarterly CPI from the Reserve Bank of Australia tables that republish the ABS all-groups index.
 
 Collections are idempotent. Replaying a window must not duplicate ledger rows. Transaction identity comes from ART’s own identifiers when present; otherwise from a stable hash of date, amount, type, and description.
 
@@ -83,15 +85,15 @@ If ART is unreachable, the app still opens on existing SQLite history and record
 
 ART does not publish a member API. artmon-desktop authenticates the same way Member Online does: member number or email, password, then a one-time code, then the JSON endpoints those pages use.
 
-The app guides the owner through that sequence:
+The app opens the official Member Online login in an Electron window. The owner completes the whole login there:
 
-1. The owner enters a verified email address or member number.
-2. The owner enters the password.
-3. ART sends a 6-digit SMS or email code.
-4. The owner enters that code in the app.
-5. The app keeps the cookie session in the main process and starts collection.
+1. The app opens an Electron window on the official ART login page.
+2. If ART shows an Imperva or captcha check, the owner completes it in that window.
+3. The owner enters a verified email address or member number, the password, and the 6-digit SMS or email code on ART’s own pages.
+4. When Member Online reaches the signed-in account, the app keeps the cookie session in the main process, closes the login window, and starts collection in a background window.
+5. When collection finishes, the background window closes. The in-memory cookie session remains available for refresh until the app quits. A later refresh reopens that window in the background, collects, and closes it again.
 
-The password and one-time code are used for login and then discarded. They are not stored in SQLite, logs, or a local config file. Session cookies stay in the main process for the current app run. The next launch asks the owner to sign in again.
+artmon does not type the password or one-time code, and it does not drive the login form with browser automation. Those values stay on ART’s pages and are not stored in SQLite, logs, or a local config file. Session cookies stay in an in-memory Electron session for the current app run. The next launch asks the owner to sign in again.
 
 SMS and email delivery are both usable, because the owner is present to enter the code. The app does not read a mailbox, and it does not attempt to bypass ART’s authentication controls.
 
@@ -102,9 +104,10 @@ Portal backends can change without notice. The ART HTTP client is isolated behin
 When the app starts, it opens the local database and presents whatever history is already in SQLite:
 
 1. Opens or creates the local SQLite database and applies any schema migrations.
-2. Queries SQLite and returns performance, fees, and contributions as separate view models, plus the latest snapshot.
-3. If the owner signs in, collects from ART and upserts the new snapshot and ledger rows.
-4. Queries SQLite again so the views show the updated history.
+2. Fetches current monthly CPI and historic quarterly CPI, and if holdings are already stored, fetches daily public unit prices for those options and upserts them into SQLite.
+3. Queries SQLite and returns performance, fees, and contributions as separate view models, plus the latest snapshot and chart series for those same ranges. The unit prices chart is the daily unit price of each held option, independent of contributions and account fees, with a trend line and effective annual growth rate. The CPI-adjusted unit prices chart restates those unit prices in current purchasing power using the latest CPI and the CPI in force on each date. Fees, contributions, and tax share one chart as separate bars.
+4. If the owner signs in, collects from ART and upserts the new snapshot and ledger rows.
+5. Queries SQLite again so the views and charts show the updated history.
 
 A later refresh during the same session may repeat collection while the cookie session is valid. After collection, presentation queries SQLite.
 
@@ -118,6 +121,9 @@ SQLite holds the collected history the UI queries. Suggested tables:
 | --- | --- |
 | `snapshots` | One row per successful collection |
 | `holdings` | Option, units, unit price, value, allocation per snapshot |
+| `balance_history` | ART historical balances from Member Online |
+| `unit_price_history` | Daily unit prices for held options, used for the unit prices chart |
+| `cpi_history` | Monthly and quarterly all-groups CPI index values, used to offset unit prices |
 | `performance` | Performance ledger rows |
 | `fees` | Fee ledger rows |
 | `contributions` | Contribution ledger rows |
@@ -147,7 +153,7 @@ Use UTC timestamps in `captured_at` and `posted_at`. If a correction is required
 
 ## Repository layout
 
-The repository is currently documentation-only. Implementation is expected to follow this layout:
+Implementation follows this layout:
 
 ```text
 artmon/
@@ -162,13 +168,16 @@ artmon/
       main.ts                  # app lifecycle, IPC, SQLite file location
       preload.ts               # narrow renderer bridge
       auth.ts                  # login state machine and cookie session
+      chrome.ts                # ART login window and in-memory session
+      collect.ts               # collection orchestration
       art/                     # ART portal HTTP client, JSON and HTML parsing
+      cpi.ts                   # RBA CPI table fetch and parse
       classify.ts              # transaction → ledger mapping
       db.ts                    # SQLite schema, upserts, migrations
       query.ts                 # range queries and view models
       money.ts                 # decimal-string AUD amounts
     src/
-      views/                   # login wizard and history views
+      views/                   # login status and history views
 ```
 
 ART URLs and payload shapes stay in `electron/art/`. The renderer talks to the main process only through the preload bridge.
@@ -180,7 +189,7 @@ ART URLs and payload shapes stay in `electron/art/`. The renderer talks to the m
 | Homebrew | Preferred installer for local development tools |
 | Node.js + npm | Electron shell and TypeScript build |
 | TypeScript | Compile the desktop app |
-| Electron | Desktop application runtime |
+| Electron | Desktop application runtime and ART login window |
 | SQLite | Embedded in artmon-desktop; no separate server |
 | ART Member Online access | Account owner signs in through the desktop app |
 
@@ -190,7 +199,7 @@ Install and verify the local tools with:
 ./scripts/setup-dev.sh
 ```
 
-The script prefers Homebrew for Node.js, npm, and TypeScript. Electron is installed with npm, because the Homebrew `electron` cask is disabled by Gatekeeper. When `artmon-desktop/package.json` exists, the script runs `npm install` in that directory so Electron is a project dependency.
+The script prefers Homebrew for Node.js, npm, and TypeScript. Electron is installed with npm, because the Homebrew `electron` cask is disabled by Gatekeeper. When `artmon-desktop/package.json` exists, the script runs `npm install` in that directory so Electron is a project dependency. ART login uses an Electron window.
 
 ## Local development
 
@@ -202,7 +211,7 @@ npm start
 
 Each launch opens the local SQLite database and presents stored history. After the owner completes interactive ART login, the app collects from the portal and updates SQLite.
 
-`npm test` covers classification, identity, HTML/JSON parsing, money handling, and SQLite ingest/query logic. Those tests must not call ART. After UI changes, run the Electron app and exercise login, collection, and the affected views.
+`npm test` covers classification, identity, HTML/JSON parsing, CPI parsing, money handling, and SQLite ingest/query logic. Those tests must not call ART or the live CPI tables. After UI changes, run the Electron app and exercise login, collection, and the affected views.
 
 artmon-desktop is packaged and installed locally as an Electron app, with SQLite embedded in the app.
 
@@ -218,7 +227,7 @@ artmon-desktop is packaged and installed locally as an Electron app, with SQLite
 
 ## Status
 
-Product docs, the Member Online discovery record, and the local setup script are in place. artmon-desktop, classifiers, the ART client, and the SQLite store are not implemented yet.
+The initial artmon-desktop MVP is in place: official ART login in an Electron window, collection, SQLite history, and separate performance, fees, and contributions views with interactive charts. The unit prices chart shows the daily unit-price series for held options, independent of contributions and account fees. The CPI-adjusted unit prices chart offsets that series against current and historic CPI. Fees, contributions, and tax are drawn together as separate bars.
 
 ## Disclaimer
 

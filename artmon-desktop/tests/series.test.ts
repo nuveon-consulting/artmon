@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  cashFlowAdjustedPerformance,
+  cpiAdjustedUnitPrices,
+  cpiOnOrBefore,
+  dailyTotals,
+  historyCharts,
+  latestCpi,
+  latestSnapshotsByBalanceDate,
+  unitPricePerformance,
+  unitPriceSeries,
+  unitPriceTrend,
+} from "../electron/series.js";
+import type { LedgerRow, Snapshot } from "../electron/types.js";
+
+function snapshot(capturedAt: string, balanceDate: string, balance: string, unitPrice: string): Snapshot {
+  return {
+    id: `snap:${capturedAt}`,
+    capturedAt,
+    accountBalance: balance,
+    balanceDate,
+    unitPriceDate: balanceDate,
+    investmentEarnings: "0",
+    source: "fixture",
+    holdings: [
+      {
+        optionCode: "BAL",
+        optionName: "Balanced",
+        units: "1000",
+        unitPrice,
+        value: balance,
+        allocation: "100",
+        unitPriceDate: balanceDate,
+      },
+    ],
+  };
+}
+
+function row(date: string, amount: string, kind: LedgerRow["kind"], subtype: string): LedgerRow {
+  return {
+    id: `${kind}:${date}:${subtype}:${amount}`,
+    effectiveDate: date,
+    postedAt: `${date}T00:00:00Z`,
+    kind,
+    subtype,
+    amount,
+    currency: "AUD",
+    optionName: "",
+    description: subtype,
+    rawRef: subtype,
+  };
+}
+
+test("keeps the latest snapshot for each balance date", () => {
+  const series = latestSnapshotsByBalanceDate([
+    snapshot("2026-12-23T01:00:00Z", "2026-12-23", "100000", "100"),
+    snapshot("2026-12-23T03:00:00Z", "2026-12-23", "100100", "100.1"),
+    snapshot("2026-12-24T01:00:00Z", "2026-12-24", "100200", "100.2"),
+  ]);
+  assert.equal(series.length, 2);
+  assert.equal(series[0].accountBalance, "100100");
+  assert.equal(series[1].accountBalance, "100200");
+});
+
+test("sums ledger amounts by date without mixing series", () => {
+  const fees = dailyTotals([
+    row("2026-12-15", "-10", "fee", "admin_fee_flat"),
+    row("2026-12-15", "-20", "insurance", "insurance_premium"),
+  ]);
+  const charts = historyCharts(
+    [snapshot("2026-12-23T01:00:00Z", "2026-12-23", "100000", "100")],
+    [
+      row("2026-12-15", "-10", "fee", "admin_fee_flat"),
+      row("2026-12-15", "-20", "insurance", "insurance_premium"),
+    ],
+    [
+      row("2026-12-10", "500", "contribution", "employer_sg"),
+      row("2026-12-10", "-75", "tax", "contributions_tax"),
+    ],
+  );
+  assert.equal(fees[0].amount, "-30");
+  assert.equal(charts.fees[0].amount, "-30");
+  assert.equal(charts.contributions[0].amount, "500");
+  assert.equal(charts.tax[0].amount, "-75");
+  assert.equal(charts.unitPrices[0].points[0].amount, "100");
+});
+
+test("charts daily unit prices for held options", () => {
+  const charts = historyCharts(
+    [snapshot("2026-12-23T01:00:00Z", "2026-12-23", "100000", "101")],
+    [],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-21", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-22", unitPrice: "100.5" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-12-23", unitPrice: "101" },
+    ],
+  );
+  assert.equal(charts.unitPrices[0].points.length, 3);
+  assert.equal(charts.unitPrices[0].points[0].amount, "100");
+  assert.equal(charts.unitPrices[0].points[2].amount, "101");
+  assert.equal(charts.unitPriceTrends[0].points.length, 3);
+  assert.equal(charts.unitPriceTrends[0].points[0].date, "2026-12-21");
+  assert.equal(charts.unitPriceTrends[0].points[2].date, "2026-12-23");
+  assert.equal(unitPriceSeries([], [snapshot("2026-12-23T01:00:00Z", "2026-12-23", "100000", "101")])[0].points[0].amount, "101");
+});
+
+test("offsets unit prices by historic and current CPI", () => {
+  const cpi = [
+    { date: "2024-03-31", indexValue: "90", frequency: "quarterly" as const },
+    { date: "2026-06-30", indexValue: "100", frequency: "monthly" as const },
+    { date: "2026-09-30", indexValue: "110", frequency: "monthly" as const },
+  ];
+  assert.equal(latestCpi(cpi)?.indexValue, "110");
+  assert.equal(cpiOnOrBefore(cpi, "2026-07-15")?.indexValue, "100");
+  assert.equal(cpiOnOrBefore(cpi, "2024-04-01")?.indexValue, "90");
+  const charts = historyCharts(
+    [],
+    [],
+    [],
+    [
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-06-30", unitPrice: "100" },
+      { optionCode: "BAL", optionName: "Balanced", date: "2026-09-30", unitPrice: "121" },
+    ],
+    cpi,
+  );
+  assert.equal(charts.cpiAdjustedUnitPrices[0]?.points[0]?.amount, "110");
+  assert.equal(charts.cpiAdjustedUnitPrices[0]?.points[1]?.amount, "121");
+  assert.equal(charts.cpiBenchmarks[0]?.points[0]?.amount, "110");
+  assert.equal(charts.cpiBenchmarks[0]?.points[1]?.amount, "110");
+  const decimalAdjusted = cpiAdjustedUnitPrices(
+    [{ name: "Balanced", points: [{ date: "2026-06-30", amount: "2.5" }] }],
+    cpi,
+  );
+  assert.equal(decimalAdjusted.adjusted[0]?.points[0]?.amount, "2.75");
+  const adjusted = cpiAdjustedUnitPrices(charts.unitPrices, cpi);
+  assert.match(adjusted.adjusted[0]?.points[0]?.hover ?? "", /CPI 100 on 2026-06-30/);
+});
+
+test("fits a unit-price trend and reports the effective annual growth rate", () => {
+  const trend = unitPriceTrend({
+    name: "Balanced",
+    points: [
+      { date: "2026-01-01", amount: "100" },
+      { date: "2027-01-01", amount: "110" },
+    ],
+  });
+  assert.ok(trend);
+  assert.equal(trend.points[0].amount, "100");
+  assert.equal(trend.points[1].amount, "110");
+  assert.equal(trend.periodRatePercent, "10.0");
+  assert.equal(trend.annualRatePercent, "10.0");
+});
+
+test("removes contributions, fees, and tax from investment performance", () => {
+  const performance = cashFlowAdjustedPerformance(
+    [
+      { date: "2026-11-30", amount: "99000" },
+      { date: "2026-12-23", amount: "100000" },
+    ],
+    [
+      row("2026-12-10", "500", "contribution", "employer_sg"),
+      row("2026-12-10", "-75", "tax", "contributions_tax"),
+      row("2026-12-15", "-10", "fee", "admin_fee_flat"),
+    ],
+  );
+  assert.equal(performance[0].amount, "0");
+  assert.equal(performance[1].amount, "585");
+});
+
+test("measures unit-price performance on units already held", () => {
+  const previous = snapshot("2026-12-23T01:00:00Z", "2026-12-23", "100000", "100");
+  const current = snapshot("2026-12-24T01:00:00Z", "2026-12-24", "111100", "101");
+  current.holdings[0].units = "1100";
+  const performance = unitPricePerformance([previous, current]);
+  assert.equal(performance[1].amount, "1000");
+});

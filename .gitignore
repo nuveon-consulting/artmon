@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-test/
+*.sqlite
+*.sqlite-journal
+.DS_Store
+artmon-desktop/node_modules/
+artmon-desktop/dist/
+artmon-desktop/dist-test/

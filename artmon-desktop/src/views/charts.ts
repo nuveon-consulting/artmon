@@ -1,0 +1,355 @@
+import type { ChartPoint, HistoryCharts, UnitPriceTrend } from "../../electron/types.js";
+
+interface DrawnSeries {
+  name: string;
+  swatch: string;
+  points: ChartPoint[];
+  kind: "line" | "bar";
+  dashed?: boolean;
+}
+
+const WIDTH = 760;
+const HEIGHT = 240;
+const PAD = { top: 20, right: 56, bottom: 44, left: 104 };
+const X_INSET = 16;
+const SWATCHES = ["swatch-a", "swatch-b", "swatch-c", "swatch-d"];
+
+export function renderCharts(charts: HistoryCharts): string {
+  return `
+    <div class="charts">
+      ${renderChart(
+        "unit-price-chart",
+        "Unit prices",
+        charts.unitPrices.map((series) => ({
+          name: series.name,
+          swatch: "swatch-unit-price",
+          points: series.points,
+          kind: "line" as const,
+        })),
+        "Daily unit price of each held option. This is independent of contributions and account fees. Investment fees already inside the unit price stay in this series. The dashed trend line shows the fitted growth, and the legend shows the effective annual rate from that gradient.",
+        charts.unitPriceTrends,
+      )}
+      ${renderChart(
+        "cpi-unit-price-chart",
+        "CPI-adjusted unit prices",
+        [
+          ...charts.cpiAdjustedUnitPrices.map((series) => ({
+            name: series.name,
+            swatch: "swatch-cpi-price",
+            points: series.points,
+            kind: "line" as const,
+          })),
+          ...charts.cpiBenchmarks.map((series) => ({
+            name: series.name,
+            swatch: "swatch-cpi-benchmark",
+            points: series.points,
+            kind: "line" as const,
+            dashed: true,
+          })),
+        ],
+        "Each unit price is restated in current purchasing power using the latest CPI and the CPI in force on that date. Monthly CPI is used when it is available, and earlier dates use quarterly CPI. The dashed line is the starting CPI-adjusted unit price, so a rising line has outpaced inflation.",
+      )}
+      ${renderChart(
+        "account-movements-chart",
+        "Fees, contributions and tax",
+        [
+          { name: "Fees", swatch: "swatch-fee", points: charts.fees, kind: "bar" },
+          { name: "Contributions", swatch: "swatch-contrib", points: charts.contributions, kind: "bar" },
+          { name: "Tax", swatch: "swatch-tax", points: charts.tax, kind: "bar" },
+        ],
+        "Account fees, contributions, and contributions tax stay as separate bars. These cash movements are not part of the unit-price series.",
+      )}
+    </div>
+  `;
+}
+
+export function bindCharts(): void {
+  for (const figure of document.querySelectorAll<HTMLElement>(".chart")) {
+    const svg = figure.querySelector("svg");
+    const tooltip = figure.querySelector<HTMLElement>(".chart-tooltip");
+    if (!svg || !tooltip) {
+      continue;
+    }
+    svg.addEventListener("mousemove", (event) => {
+      const hit = nearestPoint(svg, event);
+      if (!hit) {
+        tooltip.hidden = true;
+        return;
+      }
+      tooltip.hidden = false;
+      tooltip.textContent = hit.label;
+      placeTooltip(tooltip, figure, event);
+      highlight(svg, hit.date);
+    });
+    svg.addEventListener("mouseleave", () => {
+      tooltip.hidden = true;
+      highlight(svg, "");
+    });
+  }
+}
+
+function renderChart(
+  id: string,
+  title: string,
+  series: DrawnSeries[],
+  note = "",
+  trends: UnitPriceTrend[] = [],
+): string {
+  const dates = uniqueDates(series);
+  if (dates.length === 0) {
+    const empty =
+      id === "unit-price-chart"
+        ? "Daily unit prices are not stored yet. Sign in to collect them."
+        : id === "cpi-unit-price-chart"
+          ? "CPI-adjusted unit prices need stored unit prices and CPI history."
+          : "No chart data in this range.";
+    return `
+      <figure class="chart" id="${id}">
+        <figcaption>${escapeHtml(title)}</figcaption>
+        ${note ? `<p class="chart-note">${escapeHtml(note)}</p>` : ""}
+        <p class="chart-empty">${escapeHtml(empty)}</p>
+      </figure>
+    `;
+  }
+  const amounts = [
+    ...series.flatMap((item) => item.points.map((point) => point.amount)),
+    ...trends.flatMap((trend) => trend.points.map((point) => point.amount)),
+  ];
+  const includeZero = series.some((item) => item.kind === "bar");
+  const minAmount = includeZero && comparePlot("0", minString(amounts)) < 0 ? "0" : minString(amounts);
+  const maxAmount = includeZero && comparePlot("0", maxString(amounts)) > 0 ? "0" : maxString(amounts);
+  const rawMin = plotNumber(minAmount);
+  const rawMax = plotNumber(maxAmount);
+  const pad = rawMax === rawMin ? Math.max(Math.abs(rawMax) * 0.05, 1) : 0;
+  const min = rawMin - pad;
+  const max = rawMax + pad;
+  const span = max - min || 1;
+  const innerWidth = WIDTH - PAD.left - PAD.right;
+  const innerHeight = HEIGHT - PAD.top - PAD.bottom;
+  const xFor = (date: string): number => {
+    if (dates.length === 1) {
+      return PAD.left + innerWidth / 2;
+    }
+    return PAD.left + X_INSET + (dates.indexOf(date) / (dates.length - 1)) * (innerWidth - X_INSET * 2);
+  };
+  const yFor = (amount: string): number => PAD.top + ((max - plotNumber(amount)) / span) * innerHeight;
+  const zeroY = yFor(includeZero ? "0" : minAmount);
+  const barSeries = series.filter((item) => item.kind === "bar" && item.points.length > 0);
+  const marks = series.map((item) => drawSeries(item, dates, xFor, yFor, zeroY, innerWidth, barSeries)).join("");
+  const trendMarks = trends.map((trend) => drawTrend(trend, "swatch-unit-trend", xFor, yFor)).join("");
+  const labelledDates = axisDates(dates);
+  const xLabels = labelledDates
+    .map((date) => {
+      const anchor = date === dates[0] ? "start" : date === dates[dates.length - 1] ? "end" : "middle";
+      return `<text x="${xFor(date)}" y="${HEIGHT - 14}" text-anchor="${anchor}">${escapeHtml(date)}</text>`;
+    })
+    .join("");
+  const legend = [
+    ...series
+      .filter((item) => item.points.length > 0)
+      .map(
+        (item) =>
+          `<span class="chart-legend-item"><i class="${item.dashed ? `trend ${item.swatch}` : item.swatch}"></i>${escapeHtml(item.name)}</span>`,
+      ),
+    ...trends.map(
+      (trend) =>
+        `<span class="chart-legend-item"><i class="trend swatch-unit-trend"></i>${escapeHtml(trend.name)} trend ${escapeHtml(trend.annualRatePercent)}% p.a.</span>`,
+    ),
+  ].join("");
+  return `
+    <figure class="chart" id="${id}">
+      <figcaption>${escapeHtml(title)}</figcaption>
+      ${note ? `<p class="chart-note">${escapeHtml(note)}</p>` : ""}
+      <div class="chart-legend">${legend}</div>
+      <svg viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="${escapeHtml(title)}">
+        <line class="chart-axis" x1="${PAD.left}" y1="${PAD.top}" x2="${PAD.left}" y2="${HEIGHT - PAD.bottom}"></line>
+        <line class="chart-axis" x1="${PAD.left}" y1="${zeroY}" x2="${WIDTH - PAD.right}" y2="${zeroY}"></line>
+        <text x="${PAD.left - 8}" y="${PAD.top + 4}" text-anchor="end">${escapeHtml(maxAmount)}</text>
+        <text x="${PAD.left - 8}" y="${HEIGHT - PAD.bottom}" text-anchor="end">${escapeHtml(minAmount)}</text>
+        ${marks}
+        ${trendMarks}
+        ${xLabels}
+      </svg>
+      <div class="chart-tooltip" hidden></div>
+    </figure>
+  `;
+}
+
+function drawSeries(
+  series: DrawnSeries,
+  dates: string[],
+  xFor: (date: string) => number,
+  yFor: (amount: string) => number,
+  zeroY: number,
+  innerWidth: number,
+  barSeries: DrawnSeries[],
+): string {
+  if (series.points.length === 0) {
+    return "";
+  }
+  if (series.kind === "bar") {
+    const barCount = Math.max(barSeries.length, 1);
+    const barIndex = Math.max(
+      0,
+      barSeries.findIndex((item) => item.name === series.name),
+    );
+    const groupWidth = Math.max(8, innerWidth / Math.max(dates.length, 1) - 8);
+    const barWidth = Math.max(3, groupWidth / barCount);
+    const offset = (barIndex - (barCount - 1) / 2) * barWidth;
+    return series.points
+      .map((point) => {
+        const x = xFor(point.date) - barWidth / 2 + offset;
+        const y = yFor(point.amount);
+        const top = Math.min(y, zeroY);
+        const height = Math.max(1, Math.abs(zeroY - y));
+        return `<rect class="chart-bar ${series.swatch}" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(pointLabel(series.name, point))}" x="${x}" y="${top}" width="${barWidth}" height="${height}"></rect>`;
+      })
+      .join("");
+  }
+  const path = series.points
+    .map((point, index) => `${index === 0 ? "M" : "L"} ${xFor(point.date)} ${yFor(point.amount)}`)
+    .join(" ");
+  const hits = hitMarks(series.name, series.points, series.swatch, xFor, yFor);
+  const lineClass = series.dashed ? "chart-trend" : "chart-line";
+  return `<path class="${lineClass} ${series.swatch}" d="${path}" fill="none" stroke-width="2"></path>${hits}`;
+}
+
+function drawTrend(
+  trend: UnitPriceTrend,
+  swatch: string,
+  xFor: (date: string) => number,
+  yFor: (amount: string) => number,
+): string {
+  if (trend.points.length < 2) {
+    return "";
+  }
+  const path = trend.points
+    .map((point, index) => `${index === 0 ? "M" : "L"} ${xFor(point.date)} ${yFor(point.amount)}`)
+    .join(" ");
+  const hits = hitMarks(`${trend.name} trend`, trend.points, swatch, xFor, yFor);
+  return `<path class="chart-trend ${swatch}" d="${path}" fill="none" stroke-width="2"></path>${hits}`;
+}
+
+function hitMarks(
+  seriesName: string,
+  points: ChartPoint[],
+  swatch: string,
+  xFor: (date: string) => number,
+  yFor: (amount: string) => number,
+): string {
+  return points
+    .map(
+      (point) =>
+        `<circle class="chart-hit ${swatch}" data-date="${escapeHtml(point.date)}" data-label="${escapeHtml(pointLabel(seriesName, point))}" cx="${xFor(point.date)}" cy="${yFor(point.amount)}" r="4"></circle>`,
+    )
+    .join("");
+}
+
+function nearestPoint(svg: SVGSVGElement, event: MouseEvent): { date: string; label: string } | null {
+  const marks = [...svg.querySelectorAll<SVGElement>("[data-date]")];
+  if (marks.length === 0) {
+    return null;
+  }
+  const bounds = svg.getBoundingClientRect();
+  const x = ((event.clientX - bounds.left) / bounds.width) * WIDTH;
+  let best: SVGElement | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const mark of marks) {
+    const cx =
+      Number(mark.getAttribute("cx") ?? mark.getAttribute("x") ?? "0") + Number(mark.getAttribute("width") ?? "0") / 2;
+    const distance = Math.abs(cx - x);
+    if (distance < bestDistance) {
+      best = mark;
+      bestDistance = distance;
+    }
+  }
+  if (!best) {
+    return null;
+  }
+  const date = best.getAttribute("data-date") ?? "";
+  const labels = marks
+    .filter((mark) => mark.getAttribute("data-date") === date)
+    .map((mark) => mark.getAttribute("data-label") ?? "")
+    .filter(Boolean);
+  return { date, label: [date, ...labels].join("\n") };
+}
+
+function placeTooltip(tooltip: HTMLElement, figure: HTMLElement, event: MouseEvent): void {
+  const bounds = figure.getBoundingClientRect();
+  const pad = 12;
+  tooltip.style.left = "0px";
+  tooltip.style.top = "0px";
+  const tip = tooltip.getBoundingClientRect();
+  let left = event.clientX - bounds.left + pad;
+  let top = event.clientY - bounds.top + pad;
+  if (bounds.left + left + tip.width > window.innerWidth - 8) {
+    left = event.clientX - bounds.left - tip.width - pad;
+  }
+  if (bounds.top + top + tip.height > window.innerHeight - 8) {
+    top = event.clientY - bounds.top - tip.height - pad;
+  }
+  if (bounds.left + left < 8) {
+    left = 8 - bounds.left;
+  }
+  if (bounds.top + top < 8) {
+    top = 8 - bounds.top;
+  }
+  if (bounds.left + left + tip.width > window.innerWidth - 8) {
+    left = window.innerWidth - 8 - tip.width - bounds.left;
+  }
+  if (bounds.top + top + tip.height > window.innerHeight - 8) {
+    top = window.innerHeight - 8 - tip.height - bounds.top;
+  }
+  tooltip.style.left = `${left}px`;
+  tooltip.style.top = `${top}px`;
+}
+
+function highlight(svg: SVGSVGElement, date: string): void {
+  for (const mark of svg.querySelectorAll("[data-date]")) {
+    mark.classList.toggle("is-active", Boolean(date) && mark.getAttribute("data-date") === date);
+  }
+}
+
+function uniqueDates(series: DrawnSeries[]): string[] {
+  return [...new Set(series.flatMap((item) => item.points.map((point) => point.date)))].sort();
+}
+
+function axisDates(dates: string[]): string[] {
+  if (dates.length <= 4) {
+    return dates;
+  }
+  return [dates[0], dates[Math.floor(dates.length / 2)], dates[dates.length - 1]];
+}
+
+function pointLabel(seriesName: string, point: ChartPoint): string {
+  return point.hover || `${seriesName}: ${point.amount} AUD`;
+}
+
+function minString(amounts: string[]): string {
+  return amounts.reduce((lowest, amount) => (comparePlot(amount, lowest) < 0 ? amount : lowest));
+}
+
+function maxString(amounts: string[]): string {
+  return amounts.reduce((highest, amount) => (comparePlot(amount, highest) > 0 ? amount : highest));
+}
+
+function comparePlot(left: string, right: string): number {
+  return plotNumber(left) - plotNumber(right);
+}
+
+function plotNumber(amount: string): number {
+  const normalized = amount.trim();
+  const negative = normalized.startsWith("-");
+  const digits = negative ? normalized.slice(1) : normalized;
+  const [whole, fraction = ""] = digits.split(".");
+  const value = Number(whole) + Number(`0.${fraction || "0"}`);
+  return negative ? -value : value;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}

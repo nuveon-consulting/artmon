@@ -1,0 +1,14 @@
+G1 CONSUMER PRICE INFLATION
+Title,Consumer price index,Year-ended inflation
+Description,"Consumer price index; All groups","Consumer price index; All groups; Year-ended change (in per cent)"
+Frequency,Quarterly,Quarterly
+Type,Original,Original
+Units,"Index, September 2025 month = 100",Per cent
+
+Source,ABS / RBA,ABS / RBA
+Publication date,29-Oct-2026,29-Oct-2026
+Series ID,GCPIAG,GCPIAGYP
+31/03/2024,90,3.0
+30/06/2024,92,3.1
+30/09/2026,108,2.4
+31/12/2026,,

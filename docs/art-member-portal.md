@@ -13,6 +13,7 @@ No live member numbers, balances, names, contact details, cookies, tokens, or CS
 | `https://member.secure.australianretirementtrust.com.au` | Member Online shell, login, dashboard, investments, JSON APIs |
 | `https://secure.australianretirementtrust.com.au` | Legacy Member Portal pages loaded in an iframe for transaction history |
 | `https://www.australianretirementtrust.com.au` | Public ART site |
+| `https://api.art.com.au/integration/publicweb/v1` | Public unit-price APIs used by ART’s published performance graphs |
 
 Useful Member Online pages:
 
@@ -97,16 +98,18 @@ GET JSON calls used cookies and `Accept: application/json`.
 - The portal shows a session-expiry modal: “Your session is about to expire”.
 - Unauthenticated error pages configured that modal with a 20 minute timeout and `logoutUrl: /logout`.
 - Continue-session calls `GET /api/keepsessionalive`.
+- On 29 December 2026, `GET /api/keepsessionalive` returned `"Success"` even on the unauthenticated login and Imperva challenge pages. Treat a signed-in Member Online URL plus a JSON dashboard read as the login check. Keep-alive alone is not proof of a member session.
 - There is no refresh token. When the cookie session expires, artmon-desktop must ask the owner to log in again.
 - MFA is still required. It is not bypassed.
-- ART delivers the one-time code by SMS or email. The owner enters that code in the desktop app.
+- ART delivers the one-time code by SMS or email. The owner enters that code on ART’s login page.
 - Imperva bot checks may also block non-browser clients.
 
 Implications for artmon-desktop:
 
-- Guide the owner through member number or email, password, and the one-time code.
-- Keep the session cookie jar in the Electron main process for the current app run, never in snapshots, SQLite, or logs.
-- Submit the code, then discard it. Do not store passwords or codes.
+- Open the official login page in an Electron window so the owner can complete any Imperva or captcha check and the full login, including the one-time code.
+- Do not drive that login with browser automation. ART denied a Chrome session that showed it was controlled by automated test software.
+- Keep the session cookie jar in an in-memory Electron session for the current app run, never in snapshots, SQLite, or logs.
+- Do not store passwords or codes.
 - SMS and email delivery are both usable because the owner is present.
 - On auth failure, a missing code, session expiry, or Imperva block, record a failed collection and return to login.
 - Do not attempt to bypass MFA, Imperva, or other ART controls.
@@ -174,6 +177,15 @@ Observed fields:
 - `fundRebalanceFrequency`
 
 `unitPriceDate` values were `2026-12-23T00:00:00`.
+
+Member Online does not expose a daily unit-price history. Dashboard `historicalBalances[]` is a short annual series. Daily unit prices for a held option are published on ART’s public graphs and read APIs:
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/investment/unit-price/fund/effective-dates?fundCodes={code}&hasTenYearLimit=false` | Available date range for a public fund code |
+| GET | `/investment/unit-price/history?fundCodes={code}&fromDate=&toDate=&pageSize=&pageNumber=` | Daily `buyPrice`, `sellPrice`, and `date` |
+
+The member holding `investmentOptionCode` matched the public fund code for the observed Super Savings option. These public reads do not use the Member Online cookie session. artmon stores `sellPrice` as the unit price.
 
 ### Contributions
 
@@ -246,19 +258,20 @@ Observed summary `transactionType` labels:
 
 #### Transaction line items (HTML)
 
-Line-item history is served by the legacy host as HTML, not JSON:
+Line-item history is served by the legacy host as HTML, not JSON. The detail page is a POST form:
 
 ```text
-GET https://secure.australianretirementtrust.com.au/MemberOnline/MemberPortal/Account/TransactionDetails
-  ?accountCode=SOL
-  &fromDate=YYYY-MM-DD
-  &toDate=YYYY-MM-DD
-  &typeCode=<code>
-  &pageSize=20|50|100|0
-  &page=<n>
+POST https://secure.australianretirementtrust.com.au/MemberOnline/MemberPortal/Account/TransactionDetails
+  formAction=
+  accountCode=SOL
+  typeCode=<code>
+  dateRangeType=Custom
+  fromDate=DD/MM/YYYY
+  toDate=DD/MM/YYYY
+  ShowInvestmentOptionDetail=false
 ```
 
-`pageSize=0` is the “All” pager option.
+A GET with ISO query dates returned the empty form, not line items. The form dates use `DD/MM/YYYY`. On 29 December 2026 the form rejected a `toDate` later than the last unit price update. Detail-table dates were observed as `DD Mon YYYY`, for example `15 Dec 2026`.
 
 Observed `typeCode` values:
 
@@ -299,7 +312,8 @@ Write APIs for switches, nominations, and insurance changes exist in the React b
 
 | ART source | artmon series |
 | --- | --- |
-| `balanceAmount`, `balanceDate`, unit holdings, unit prices, `investmentEarnings`, `Net investment earnings` | performance / snapshot |
+| `balanceAmount`, `balanceDate`, `historicalBalances[]`, unit holdings, unit prices, `investmentEarnings`, `Net investment earnings` | performance / snapshot |
+| Public daily unit-price history for held option codes | unit prices chart |
 | `SFEE`, Administration fee descriptions, summary `Fees` | fees |
 | `SINSPREM`, summary `Insurance premiums` | fees |
 | `EMPCONTRIB`, `SSCONTRIB`, `MEMCONTRIB`, `GOVCOCONTIB`, `LISCONTRIBUTION`, `SUPATO`, `STRANSFER` | contributions |
@@ -326,7 +340,7 @@ On 29 December 2026:
 - Whether `/Account/SendCode` can also use SMS (`VerificationMode` other than `Email`) was not confirmed.
 - No JSON line-item transaction API was confirmed; line items were HTML on `secure.australianretirementtrust.com.au`.
 - Cookie flags (`HttpOnly`, `Secure`, `SameSite`) were not fully enumerated. `iPlanetDirectoryPro` was visible to `document.cookie` after login.
-- Imperva behaviour for the Electron desktop client is unknown and must be treated as a blocker until tested carefully with the owner present.
+- Headless Chrome and visible Puppeteer Chrome were both denied by ART. Visible Puppeteer Chrome showed “Chrome is being controlled by automated test software” and ART’s page “Sorry, you can’t access our website right now.” Imperva behaviour for a non-automated Electron login window still needs a live check with the owner present.
 - `GET /api/feature/mfa/config` returned 404 when fetched directly; the session-expiry markup referenced that path as `continueUrl`.
 
 ## Safety
