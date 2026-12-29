@@ -4,10 +4,16 @@ copyright: Copyright © 2026 Nuveon Consulting
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 directories:
   output: release
+  buildResources: build
 files:
   - dist/electron/**/*
   - dist/src/**/*
   - package.json
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+  - from: build/icon-win.png
+    to: icon-win.png
 asar: true
 asarUnpack:
   - node_modules/better-sqlite3/**/*
@@ -15,6 +21,7 @@ asarUnpack:
 npmRebuild: true
 mac:
   category: public.app-category.finance
+  icon: build/icon.icns
   identity: null
   target:
     - target: dmg
@@ -24,6 +31,7 @@ mac:
       arch:
         - arm64
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:

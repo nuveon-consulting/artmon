@@ -67,6 +67,7 @@ When code exists, keep these boundaries.
 | `electron/query.ts` | Range queries and separate view models |
 | `electron/money.ts` | Decimal-string AUD amounts |
 | `electron/preferences.ts` | Stored light/dark theme preference |
+| `electron/icon.ts` | App icon path and macOS Dock icon |
 | `electron/update.ts` | GitHub Release check, download, digest verification, and install |
 | `src/views/` | Data pages, report charts, and login status |
 

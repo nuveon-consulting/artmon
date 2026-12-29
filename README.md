@@ -171,6 +171,13 @@ artmon/
   artmon-desktop/
     package.json
     tsconfig.json
+    build/
+      icon.svg                 # macOS app icon source, squircle on the system grid
+      icon.png                 # macOS and Linux icon used by Electron and packaged builds
+      icon.icns
+      icon-win.svg             # Windows app icon source
+      icon-win.png
+      icon.ico
     electron/
       main.ts                  # app lifecycle, IPC, SQLite file location
       preload.ts               # narrow renderer bridge
@@ -186,6 +193,7 @@ artmon/
       query.ts                 # range queries and view models
       money.ts                 # decimal-string AUD amounts
       preferences.ts           # stored light/dark theme preference
+      icon.ts                  # App icon path and macOS Dock icon
       update.ts                # GitHub Release check, download, and install
     src/
       App.tsx                  # side menu shell, data pages, and reports

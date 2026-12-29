@@ -3,6 +3,7 @@ import { app, BrowserWindow, ipcMain, nativeTheme, shell } from "electron";
 import { AuthSession } from "./auth.js";
 import { refreshHeldUnitPrices } from "./collect.js";
 import { ArtmonDb } from "./db.js";
+import { appIconPath, applyDockIcon } from "./icon.js";
 import { isThemePreference, readThemePreference, writeThemePreference } from "./preferences.js";
 import { refreshPublicMarketHistory } from "./public-history.js";
 import { defaultRange, queryHistory } from "./query.js";
@@ -132,6 +133,7 @@ function createWindow(): void {
   const window = new BrowserWindow({
     width: 1280,
     height: 860,
+    icon: appIconPath(),
     backgroundColor: windowBackground(resolvedTheme()),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -210,6 +212,7 @@ function registerIpc(): void {
 app.whenReady().then(() => {
   db = new ArtmonDb(databasePath());
   auth = new AuthSession(db);
+  applyDockIcon();
   applyThemePreference(readThemePreference(preferencesPath()));
   nativeTheme.on("updated", () => {
     syncWindowBackgrounds();

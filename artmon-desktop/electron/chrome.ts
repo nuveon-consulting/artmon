@@ -2,6 +2,7 @@ import { BrowserWindow, session } from "electron";
 import { dashboardReady, isKeepAliveSuccess } from "./art/client.js";
 import { KEEP_ALIVE_PATH, LEGACY_ORIGIN, LOGIN_URL, MEMBER_ORIGIN } from "./art/urls.js";
 import type { FetchInit, PortalPage } from "./art/page.js";
+import { appIconPath } from "./icon.js";
 
 export class ChromeSession implements PortalPage {
   private window: BrowserWindow | null = null;
@@ -19,6 +20,7 @@ export class ChromeSession implements PortalPage {
     this.window = new BrowserWindow({
       width: 1100,
       height: 800,
+      icon: appIconPath(),
       title: "ART Member Online",
       webPreferences: {
         partition: this.partition,
@@ -73,6 +75,7 @@ export class ChromeSession implements PortalPage {
       show: false,
       width: 1100,
       height: 800,
+      icon: appIconPath(),
       title: "ART Member Online",
       webPreferences: {
         partition: this.partition,
