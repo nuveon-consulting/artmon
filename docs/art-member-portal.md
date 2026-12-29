@@ -1,8 +1,6 @@
 # ART Member Online: discovered APIs and authentication
 
-Discovery record for artmon. Observations were made on 29 December 2026 against the account owner’s own Member Online session.
-
-This is an unofficial description of the backends that drive [Member Online](https://member.secure.australianretirementtrust.com.au/login). ART does not publish these APIs. Paths, payloads, and auth behaviour can change without notice.
+Discovery record for artmon. This is an unofficial description of the backends that drive [Member Online](https://member.secure.australianretirementtrust.com.au/login). ART does not publish these APIs. Paths, payloads, and auth behaviour can change without notice.
 
 No live member numbers, balances, names, contact details, cookies, tokens, or CSRF values are recorded here.
 
@@ -37,54 +35,11 @@ https://secure.australianretirementtrust.com.au/MemberOnline/MemberPortal/Accoun
 
 ## Authentication
 
-### Observed login sequence
+Member Online uses a **cookie session**. It does **not** issue a refresh token for portal API access. Login is verified email or member number, password, then a 6-digit SMS or email code. Imperva bot checks may run first.
 
-```mermaid
-sequenceDiagram
-  participant Browser
-  participant MOL as MemberOnline
-  participant MFA as AccountMfa
+Authenticated JSON calls succeed with browser cookies. Portal JavaScript does not send `Authorization: Bearer`. Session lifetime is extended with `GET /api/keepsessionalive`. That endpoint can return `"Success"` before login, so treat a signed-in Member Online URL plus a JSON dashboard read as the login check.
 
-  Browser->>MOL: GET /login
-  Note over Browser,MOL: Imperva bot check may run first
-  Browser->>MOL: Submit verified email or member number
-  Browser->>MOL: Submit password
-  Browser->>MFA: POST /Account/SendCode
-  MFA-->>Browser: One-time code by SMS or email
-  Browser->>MFA: POST /Account/VerifyCode with 6-digit otp
-  MOL-->>Browser: Session cookies, redirect to /
-```
-
-Observed login facts:
-
-- First screen asks for verified email address or member number, then Continue.
-- Login analytics on the dashboard recorded `method=password`.
-- The account owner confirmed a one-time code was sent by SMS or email.
-- Client code posts JSON to `/Account/SendCode` with `VerificationMode: "Email"` in the email path, and posts `/Account/VerifyCode` with a 6-digit numeric `otp`.
-- After success, the browser lands on `/` with `#login-success` set to `true`.
-
-The exact HTTP bodies for the password step were not captured in network logs. The sequence above combines the login form, owner confirmation, and the SendCode/VerifyCode client code.
-
-### Session mechanism
-
-Member Online uses a **cookie session**. It does **not** issue a refresh token for portal API access.
-
-Evidence:
-
-- Authenticated JSON calls succeed with browser cookies (`credentials: "include"` / `withCredentials: true`).
-- Portal JavaScript does not send `Authorization: Bearer`.
-- Portal JavaScript contains no `refresh_token`, `grant_type=refresh`, or `offline_access` usage.
-- Session lifetime is extended with `GET /api/keepsessionalive`, which returned JSON string `"Success"`.
-- After login, a ForgeRock/OpenAM-style session cookie named `iPlanetDirectoryPro` was visible to page JavaScript, along with `ahsid` and `ahrid`. Cookie values were not recorded.
-- Imperva cookies such as `incap_ses_*` and `reese84` are also set. The first unauthenticated visit showed an Imperva “Pardon Our Interruption” interstitial.
-
-The React bundle includes a ForgeRock SDK with OAuth path templates (`/oauth2/{realm}/access_token`, `/oauth2/{realm}/token/revoke`) and a `REFRESH_TOKEN` action name. That is library surface. During this session those OAuth token endpoints were not used to keep Member Online logged in.
-
-### CSRF and required headers
-
-Authenticated pages include a hidden `__RequestVerificationToken` field.
-
-JSON POSTs observed from the portal send:
+Authenticated pages include a hidden `__RequestVerificationToken` field. JSON POSTs observed from the portal send:
 
 ```text
 content-type: application/json;charset=UTF-8
@@ -94,16 +49,7 @@ __RequestVerificationToken: <page token>
 
 GET JSON calls used cookies and `Accept: application/json`.
 
-### Session lifetime and re-auth
-
-- The portal shows a session-expiry modal: “Your session is about to expire”.
-- Unauthenticated error pages configured that modal with a 20 minute timeout and `logoutUrl: /logout`.
-- Continue-session calls `GET /api/keepsessionalive`.
-- On 29 December 2026, `GET /api/keepsessionalive` returned `"Success"` even on the unauthenticated login and Imperva challenge pages. Treat a signed-in Member Online URL plus a JSON dashboard read as the login check. Keep-alive alone is not proof of a member session.
-- There is no refresh token. When the cookie session expires, artmon-desktop must ask the owner to log in again.
-- MFA is still required. It is not bypassed.
-- ART delivers the one-time code by SMS or email. The owner enters that code on ART’s login page.
-- Imperva bot checks may also block non-browser clients.
+When the cookie session expires, artmon-desktop must ask the owner to log in again. MFA is still required.
 
 Implications for artmon-desktop:
 
@@ -111,7 +57,6 @@ Implications for artmon-desktop:
 - Do not drive that login with browser automation. ART denied a Chrome session that showed it was controlled by automated test software.
 - Keep the session cookie jar in an in-memory Electron session for the current app run, never in snapshots, SQLite, or logs.
 - Do not store passwords or codes.
-- SMS and email delivery are both usable because the owner is present.
 - On auth failure, a missing code, session expiry, or Imperva block, record a failed collection and return to login.
 - Do not attempt to bypass MFA, Imperva, or other ART controls.
 
@@ -133,8 +78,6 @@ Observed fields:
 - `contributions`, `contributionCap`
 - `lastTransactions[]`: `accountName`, `accountNumber`, `productCode`, `transactionDate`, `transactionDescription`, `transactionAmount`, `transactionType`
 - `memberNumbers[].accounts[]`: `accountName`, `accountNumber`, `productCode`, `accountType`, `balanceAmount`, `balanceDate`, `historicalBalances[]` (`balanceDate`, `balanceAmount`), branding fields, `bPayReference`
-
-On 29 December 2026, `balanceDate` was `2026-12-23`. Earnings ran from `2025-12-24` to `2026-12-23`.
 
 #### `GET /api/proxy/memberaccounts`
 
@@ -164,8 +107,6 @@ Observed fields:
   - `returns[]` (`period`, `return`)
   - `returnsDate`, `fytdAsAt`, `performanceAsAt`
 
-On 29 December 2026, `balanceDate` and `unitPrice.unitPriceDate` were `2026-12-23`.
-
 #### `GET /feature/investments/api/investmentdetails`
 
 Feeds: snapshot, performance. This is the investments page API.
@@ -176,8 +117,6 @@ Observed fields:
 - `investmentOptionsTotal.balanceAmount`, `totalAllocation`
 - `assetMix[]`, `investmentStrategies[]`, `switchTransactions[]`
 - `fundRebalanceFrequency`
-
-`unitPriceDate` values were `2026-12-23T00:00:00`.
 
 Member Online does not expose a daily unit-price history. Dashboard `historicalBalances[]` is a short annual series. Daily unit prices for a held option are published on ART’s public graphs and read APIs:
 
@@ -193,8 +132,6 @@ The member holding `investmentOptionCode` matched the public fund code for the o
 #### `GET /api/proxy/memberconscontributions?financialYear=YYYY-YYYY`
 
 Feeds: contributions.
-
-The concessional contributions page requested `financialYear=2026-2027`.
 
 Observed fields:
 
@@ -255,8 +192,6 @@ Observed summary `transactionType` labels:
 
 `transactionDisplayLevel: 2` returned the same summary shape, not line items.
 
-`GET /feature/transactions/api/gettransactionsummarycontent` returned HTTP 500 when called without the page’s expected context.
-
 #### Transaction line items (HTML)
 
 Line-item history is served by the legacy host as HTML, not JSON. The detail page is a POST form:
@@ -272,7 +207,7 @@ POST https://secure.australianretirementtrust.com.au/MemberOnline/MemberPortal/A
   ShowInvestmentOptionDetail=false
 ```
 
-A GET with ISO query dates returned the empty form, not line items. The form dates use `DD/MM/YYYY`. On 29 December 2026 the form rejected a `toDate` later than the last unit price update. Detail-table dates were observed as `DD Mon YYYY`, for example `15 Dec 2026`.
+A GET with ISO query dates returned the empty form, not line items. The form dates use `DD/MM/YYYY`. The form rejected a `toDate` later than the last unit price update. Detail-table dates were observed as `DD Mon YYYY`.
 
 Observed `typeCode` values:
 
@@ -294,7 +229,7 @@ Observed `typeCode` values:
 
 The fees detail table columns were Date, Description, Amount. Observed fee descriptions included `Administration fee - Flat fee` and `Administration fee - Percentage fee`.
 
-Date-range presets on the summary page: Current financial year, Last financial year, Last 6 months, Since 01 July 2025, Custom. The page states that only the current and last financial years are available online; older history is in statements.
+The page states that only the current and last financial years are available online; older history is in statements.
 
 artmon-desktop parses this HTML for recent line items. Older dated contributions, contributions tax, administration fees, and insurance premiums are read from statement PDFs.
 
@@ -319,7 +254,6 @@ Annual Statement, Member Statement, and Annual statement notification PDFs conta
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/api/proxy/memberinsurance` | Cover and premium schedule. Useful for expected insurance fees, not a posted ledger. |
-| GET | `/api/proxy/membermessagescount` | Message count only. |
 | GET | `/api/keepsessionalive` | Session keep-alive. |
 | GET | `/logout` | Ends the session. |
 
@@ -342,24 +276,7 @@ Dashboard `lastTransactions[].transactionType` was numeric. Prefer the transacti
 
 ## Balance freshness
 
-These screens show the latest valued balance ART has published. They are not intra-day.
-
-On 29 December 2026:
-
-- Dashboard `balanceDate`: `2026-12-23`
-- Investment `unitPriceDate`: `2026-12-23`
-- Transaction summary closing balance date: `2026-12-23`
-
-23 December 2026 was the last business day before the Christmas break. artmon snapshots should store `balanceDate` and `unitPriceDate`. A later collection can repeat the same balance until ART publishes the next unit price.
-
-## Gaps and open questions
-
-- Password-step request URL and body were not captured in network logs. Rediscover that step through the desktop login flow, with the owner present.
-- Whether `/Account/SendCode` can also use SMS (`VerificationMode` other than `Email`) was not confirmed.
-- No JSON line-item transaction API was confirmed; line items were HTML on `secure.australianretirementtrust.com.au`.
-- Cookie flags (`HttpOnly`, `Secure`, `SameSite`) were not fully enumerated. `iPlanetDirectoryPro` was visible to `document.cookie` after login.
-- Headless Chrome and visible Puppeteer Chrome were both denied by ART. Visible Puppeteer Chrome showed “Chrome is being controlled by automated test software” and ART’s page “Sorry, you can’t access our website right now.” Imperva behaviour for a non-automated Electron login window still needs a live check with the owner present.
-- `GET /api/feature/mfa/config` returned 404 when fetched directly; the session-expiry markup referenced that path as `continueUrl`.
+These screens show the latest valued balance ART has published. They are not intra-day. artmon snapshots should store `balanceDate` and `unitPriceDate`. A later collection can repeat the same balance until ART publishes the next unit price.
 
 ## Safety
 
