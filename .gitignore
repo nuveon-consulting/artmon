@@ -1,9 +1,53 @@
+# Dependencies
 node_modules/
+
+# Build output
 dist/
 dist-test/
+*.tsbuildinfo
+
+# Test and coverage output
+coverage/
+.nyc_output/
+
+# Local SQLite history and journals
 *.sqlite
 *.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Secrets, sessions, and captured portal data
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.key
+cookies.json
+session.json
+captures/
+*.har
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Electron packaging
+out/
+release/
+*.asar
+
+# OS and editor files
 .DS_Store
-artmon-desktop/node_modules/
-artmon-desktop/dist/
-artmon-desktop/dist-test/
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
