@@ -91,7 +91,16 @@ jobs:
           ARTMON_RELEASE_REPOSITORY: ${{ vars.RELEASE_REPOSITORY || github.repository }}
         run: node scripts/write-update-feed.js
 
-      - name: Package the app
+      - name: Package the macOS app
+        if: runner.os == 'macOS'
+        run: npx electron-builder ${{ matrix.builder_args }} --publish never
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Package the Windows app
+        if: runner.os == 'Windows'
         run: npx electron-builder ${{ matrix.builder_args }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
@@ -131,9 +140,9 @@ jobs:
           fail_on_unmatched_files: true
           generate_release_notes: true
           body: |
-            Unsigned CI build of artmon ${{ needs.version.outputs.semVer }}.
+            CI build of artmon ${{ needs.version.outputs.semVer }}.
 
-            - macOS Apple Silicon: `.dmg`
+            - macOS Apple Silicon: `.dmg`, signed with Developer ID
             - Windows x64: installer `.exe`
 
-            macOS Gatekeeper and Windows SmartScreen may warn because these builds are unsigned.
+            Windows SmartScreen may warn because the Windows build is unsigned. macOS Gatekeeper may still warn until the Mac build is notarized.
