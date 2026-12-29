@@ -97,15 +97,19 @@ GET JSON calls used cookies and `Accept: application/json`.
 - The portal shows a session-expiry modal: “Your session is about to expire”.
 - Unauthenticated error pages configured that modal with a 20 minute timeout and `logoutUrl: /logout`.
 - Continue-session calls `GET /api/keepsessionalive`.
-- There is no refresh token. When the cookie session expires, collection must stop until the owner signs in again.
-- MFA is interactive. A cron Worker cannot complete SMS/email OTP unattended.
+- There is no refresh token. When the cookie session expires, artmon-svc must log in again.
+- MFA is still required. It is not bypassed.
+- If ART delivers the one-time code by email, artmon-svc can complete MFA unattended by reading the owner’s configured target mailbox.
+- The mailbox reader accepts a message only when sender, subject, body, and sent time all match, and the sent time falls in a short window after the login challenge.
+- SMS delivery cannot be completed unattended.
 - Imperva bot checks may also block non-browser clients.
 
 Implications for artmon-svc:
 
 - Cache only a short-lived session cookie jar if needed, encrypted, never in snapshots or logs.
-- Do not expect unattended password login to succeed while MFA is required.
-- On auth failure or MFA challenge, write a failed run log and wait for the owner to re-authenticate.
+- Prefer email delivery of the ART one-time code so cron runs can finish MFA.
+- Extract the code from the matching email, submit it, and discard it. Do not store codes or message bodies.
+- On auth failure, SMS-only MFA, or a missing email code, write a failed run log and wait for the owner to re-authenticate.
 - Do not attempt to bypass MFA, Imperva, or other ART controls.
 
 ## Read APIs used by artmon
@@ -323,7 +327,8 @@ On 29 December 2026:
 - Whether `/Account/SendCode` can also use SMS (`VerificationMode` other than `Email`) was not confirmed.
 - No JSON line-item transaction API was confirmed; line items were HTML on `secure.australianretirementtrust.com.au`.
 - Cookie flags (`HttpOnly`, `Secure`, `SameSite`) were not fully enumerated. `iPlanetDirectoryPro` was visible to `document.cookie` after login.
-- Imperva and MFA behaviour for a non-browser Worker client is unknown and must be treated as a blocker until tested carefully with the owner present.
+- Imperva behaviour for a non-browser Worker client is unknown and must be treated as a blocker until tested carefully with the owner present.
+- Email OTP retrieval depends on ART continuing to send a filterable message to the configured target mailbox. SMS delivery remains unattended-incompatible.
 - `GET /api/feature/mfa/config` returned 404 when fetched directly; the session-expiry markup referenced that path as `continueUrl`.
 
 ## Safety

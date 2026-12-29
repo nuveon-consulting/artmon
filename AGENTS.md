@@ -21,8 +21,9 @@ This repository may still be documentation-only. When scaffolding, follow the la
 
 - Monitor only the account owner’s own ART membership.
 - Do not add features that access another person’s account, bypass ART authentication or MFA, or scrape unrelated ART systems.
+- artmon-svc may read the owner’s configured target mailbox to extract an ART email one-time code. Filter by sender, subject, body, and sent time. Do not read unrelated mail, and do not treat mailbox access as permission to skip MFA.
 - Do not commit credentials, tokens, cookies, `.dev.vars`, R2 keys, the local SQLite file, or captured portal payloads that contain personal or financial data.
-- Do not log secrets, session tokens, balances, TFNs, or raw authenticated response bodies.
+- Do not log secrets, session tokens, mailbox credentials, MFA codes, matching email bodies, balances, TFNs, or raw authenticated response bodies.
 - Keep performance, fees, and contributions as separate ledgers and separate SQLite tables. Do not collapse them into a single “balance change” series.
 - Store money as decimal strings. Do not use `f32` / `f64` / JavaScript `number` / SQLite `REAL` for AUD amounts.
 - Treat ART portal APIs as unstable and unofficial. Isolate them behind `artmon-svc`’s ART module.
@@ -84,7 +85,7 @@ Snapshot, ledger, watermark, run-log, and money types. Shared by service and des
 | Module | Responsibility |
 | --- | --- |
 | `src/lib.rs` | Worker entrypoints only |
-| `src/auth.rs` | Credential load, session token lifecycle, re-auth |
+| `src/auth.rs` | Credential load, cookie session lifecycle, email OTP retrieval, re-auth |
 | `src/art/` | HTTP client for ART portal backends; request/response types |
 | `src/classify.rs` | Map ART transactions and snapshot deltas onto ledger kinds |
 | `src/store.rs` | R2 key layout and idempotent writes |
@@ -135,14 +136,17 @@ Watermark advances only after snapshot and ledger writes succeed. The watermark 
 
 ### artmon-svc
 
-Follow [`docs/art-member-portal.md`](docs/art-member-portal.md). Member Online uses a cookie session, not a refresh token. Login is interactive: member number or email, password, then a 6-digit SMS or email code. Portal JSON calls use cookies and, for POSTs, `__RequestVerificationToken`.
+Follow [`docs/art-member-portal.md`](docs/art-member-portal.md). Member Online uses a cookie session, not a refresh token. Login is member number or email, password, then a 6-digit SMS or email code. Portal JSON calls use cookies and, for POSTs, `__RequestVerificationToken`.
 
-- Load credentials from Worker secrets.
+- Load ART credentials and mailbox access from Worker secrets.
+- When ART sends the one-time code by email, read the configured target mailbox and extract the code only from messages that match sender, subject, body, and sent time.
+- Use a sent-time window that starts at the login challenge. Ignore older codes.
+- Submit the code to ART, then discard it. Do not log the code, mailbox credentials, or matching message bodies.
 - Cache a session cookie jar only if needed, encrypted, and never in snapshot objects.
 - Reuse `GET /api/keepsessionalive` only while the session is still valid.
-- On auth failure, MFA challenge, or Imperva block, write a failed run log and stop. Do not write a snapshot that looks successful.
+- On auth failure, SMS-only MFA, missing email code, or Imperva block, write a failed run log and stop. Do not write a snapshot that looks successful.
 - Do not implement MFA bypass, token theft, or credential stuffing.
-- Do not hard-code secrets. Do not put real portal responses in tests; use fixtures with invented figures.
+- Do not hard-code secrets. Do not put real portal responses or real OTP emails in tests; use fixtures with invented figures.
 - Prefer the documented read APIs for snapshots, holdings, contribution summaries, and transaction summaries. Transaction line items were HTML on `secure.australianretirementtrust.com.au`.
 
 Keep discovered URLs and payload shapes inside `artmon-svc`’s ART module. Do not paste live tokens or member data into commits, issues, or docs.

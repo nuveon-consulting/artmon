@@ -39,7 +39,7 @@ Investment fees and costs, and transaction costs, are usually deducted from inve
                     │  Cloudflare Worker (Rust / Wasm)    │
   Cron Trigger ───► │  scheduled handler                  │
                     │                                     │
-                    │  1. authenticate to ART portal APIs │
+                    │  1. authenticate, read email OTP    │
                     │  2. fetch balance, holdings, txns   │
                     │  3. classify performance/fees/in    │
                     │  4. write snapshot + ledgers        │
@@ -83,8 +83,8 @@ JSON object shapes in R2 are the remote contract. Both programs parse those shap
 
 Each scheduled run:
 
-1. Loads credentials and any cached session material from Worker secrets / R2.
-2. Authenticates to the ART member-portal backend and obtains a session token.
+1. Loads credentials, mailbox access, and any cached session material from Worker secrets / R2.
+2. Authenticates to the ART member-portal backend. If ART sends an email one-time code, reads the target mailbox, extracts the code, and completes verification.
 3. Fetches the current account snapshot and any transactions newer than the last successful watermark.
 4. Classifies each new transaction into performance, fees, contributions, tax, insurance, or other.
 5. Writes an immutable snapshot, appends ledger records, and advances the watermark.
@@ -94,11 +94,20 @@ Runs are idempotent. Replaying a window must not duplicate ledger rows. Transact
 
 ### Authentication (artmon-svc)
 
-ART does not publish a member API. artmon-svc authenticates the same way Member Online does: it generates a session token against the portal backends using the account owner’s credentials, then calls the JSON endpoints those pages use.
+ART does not publish a member API. artmon-svc authenticates the same way Member Online does: member number or email, password, then a one-time code, then the JSON endpoints those pages use.
 
-Credentials and long-lived secrets live only in Cloudflare Worker secrets. Session tokens are short-lived, stored encrypted or in Worker memory for the duration of a run, and never written to logs or to snapshot objects.
+Credentials, mailbox access, and long-lived secrets live only in Cloudflare Worker secrets. Session cookies are short-lived, stored encrypted or in Worker memory for the duration of a run, and never written to logs or to snapshot objects.
 
-If ART requires a second factor that cannot be completed unattended, collection pauses and the run log records that human re-authentication is needed. The service does not attempt to bypass ART’s authentication controls.
+When ART sends the one-time code by email, artmon-svc reads the configured target mailbox and extracts the code. It accepts a message only when all of these match:
+
+- sender
+- subject
+- body pattern
+- sent time, within a short window after the login challenge
+
+The extracted code is submitted to ART and then discarded. Codes, message bodies, and mailbox credentials are never written to logs, snapshots, or the desktop cache.
+
+If the code is sent by SMS, or no matching email arrives in time, collection pauses and the run log records that re-authentication is needed. The service does not attempt to bypass ART’s authentication controls. ART Member Online should be set to email delivery for unattended collection.
 
 Portal backends can change without notice. The ART HTTP client is isolated behind a narrow interface so endpoint or payload drift is a contained change.
 
@@ -227,7 +236,7 @@ artmon/
     wrangler.toml
     src/
       lib.rs                   # Worker entrypoints: scheduled
-      auth.rs                  # session token lifecycle
+      auth.rs                  # cookie session and email OTP
       art/                     # ART portal HTTP client
       classify.rs              # transaction → ledger mapping
       store.rs                 # R2 writes
@@ -264,6 +273,7 @@ artmon/
 | SQLite | Embedded in artmon-desktop; no separate server |
 | Cloudflare account | Worker, Cron Trigger, R2 |
 | ART Member Online access | Account owner credentials for artmon-svc |
+| Target mailbox access | Read ART email one-time codes for artmon-svc |
 | R2 read credentials | artmon-desktop access to the bucket |
 
 ```bash
@@ -300,8 +310,11 @@ crons = ["0 21 * * SUN-THU", "0 8 * * MON-FRI"]
 ```bash
 npx wrangler secret put ART_USERNAME
 npx wrangler secret put ART_PASSWORD
-# plus any additional portal secrets the service needs
+npx wrangler secret put ART_MFA_MAILBOX
+# plus mailbox API credentials and any additional portal secrets the service needs
 ```
+
+Mailbox filters (`ART_MFA_SENDER`, `ART_MFA_SUBJECT`, `ART_MFA_BODY_PATTERN`, and the allowed sent-time window) may be Worker vars. They are not secrets, but they should stay out of logs that also contain message content.
 
 Local development uses `.dev.vars` (gitignored) for the same secret names.
 
@@ -352,7 +365,8 @@ artmon-desktop is packaged and installed locally as an Electron app, with the Ru
 ## Security and privacy
 
 - Monitor only the account owner’s own ART membership.
-- Keep ART credentials, tokens, cookies, and MFA material out of git, logs, snapshots, the SQLite database, and error reports.
+- Keep ART credentials, tokens, cookies, mailbox credentials, MFA codes, and matching email bodies out of git, logs, snapshots, the SQLite database, and error reports.
+- Read only the configured target mailbox, and only messages that match the ART sender, subject, body, and sent-time filters.
 - Give artmon-desktop read-only R2 credentials. Do not reuse Worker write credentials in the desktop app.
 - Keep R2 credentials in the Electron main process. Enable `contextIsolation` and disable `nodeIntegration` in the renderer.
 - Treat R2 objects and the local SQLite database as sensitive financial records. The bucket is private.
