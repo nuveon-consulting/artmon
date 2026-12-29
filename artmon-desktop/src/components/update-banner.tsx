@@ -66,6 +66,24 @@ export function updateBadgeLabel(status: UpdateStatus): string | null {
   }
 }
 
+export function updateBadgeAction(status: UpdateStatus): "install" | "releases" | null {
+  switch (status.phase) {
+    case "available":
+    case "error":
+      return status.canInstall ? "install" : "releases";
+    case "downloading":
+    case "installing":
+    case "idle":
+    case "checking":
+    case "current":
+      return null;
+    default: {
+      const exhaustive: never = status.phase;
+      throw new Error(`Unhandled update phase: ${exhaustive}`);
+    }
+  }
+}
+
 function shouldShowBanner(status: UpdateStatus): boolean {
   switch (status.phase) {
     case "available":

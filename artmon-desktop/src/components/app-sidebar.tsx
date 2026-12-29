@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import type { HistoryView, UpdateStatus } from "../../electron/types";
 import { DATA_PAGES, REPORT_PAGES, type AppPage } from "@/nav";
-import { updateBadgeLabel } from "@/components/update-banner";
+import { updateBadgeAction, updateBadgeLabel } from "@/components/update-banner";
 import { Badge } from "@/components/ui/badge";
 import {
   Sidebar,
@@ -53,11 +53,15 @@ export function AppSidebar({
   view,
   update,
   onPage,
+  onInstallUpdate,
+  onOpenReleases,
 }: {
   page: AppPage;
   view: HistoryView;
   update: UpdateStatus | null;
   onPage: (page: AppPage) => void;
+  onInstallUpdate: () => void;
+  onOpenReleases: () => void;
 }) {
   return (
     <Sidebar collapsible="icon">
@@ -127,7 +131,11 @@ export function AppSidebar({
           {update ? (
             <div className="flex items-center justify-between gap-2">
               <span className="truncate text-xs text-muted-foreground">{update.currentVersion}</span>
-              {updateBadgeLabel(update) ? <Badge>{updateBadgeLabel(update)}</Badge> : null}
+              <UpdateBadge
+                status={update}
+                onInstall={onInstallUpdate}
+                onOpenReleases={onOpenReleases}
+              />
             </div>
           ) : null}
           <div className="flex items-center justify-between gap-2">
@@ -138,6 +146,49 @@ export function AppSidebar({
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
+  );
+}
+
+function UpdateBadge({
+  status,
+  onInstall,
+  onOpenReleases,
+}: {
+  status: UpdateStatus;
+  onInstall: () => void;
+  onOpenReleases: () => void;
+}) {
+  const label = updateBadgeLabel(status);
+  if (!label) {
+    return null;
+  }
+  const action = updateBadgeAction(status);
+  if (!action) {
+    return <Badge>{label}</Badge>;
+  }
+  return (
+    <Badge asChild>
+      <button
+        type="button"
+        className="cursor-pointer hover:bg-primary/80"
+        onClick={() => {
+          switch (action) {
+            case "install":
+              onInstall();
+              return;
+            case "releases":
+              onOpenReleases();
+              return;
+            default: {
+              const exhaustive: never = action;
+              throw new Error(`Unhandled update badge action: ${exhaustive}`);
+            }
+          }
+        }}
+      >
+        {label}
+      </button>
+    </Badge>
   );
 }
 

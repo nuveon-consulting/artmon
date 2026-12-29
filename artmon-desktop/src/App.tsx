@@ -197,7 +197,18 @@ export function App() {
   return (
     <TooltipProvider>
       <SidebarProvider>
-        <AppSidebar page={page} view={view} update={update} onPage={setPage} />
+        <AppSidebar
+          page={page}
+          view={view}
+          update={update}
+          onPage={setPage}
+          onInstallUpdate={() => {
+            void installUpdate();
+          }}
+          onOpenReleases={() => {
+            void openReleases();
+          }}
+        />
         <SidebarInset>
           <header className="flex h-14 items-center gap-3 border-b px-4">
             <SidebarTrigger />
