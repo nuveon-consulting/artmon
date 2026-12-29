@@ -359,6 +359,9 @@ app.whenReady().then(() => {
     },
   });
   updater.onChange(broadcastUpdate);
+  app.on("browser-window-focus", () => {
+    void updater?.checkIfDue();
+  });
   registerIpc();
   createWindow();
   updater.start();
@@ -366,16 +369,21 @@ app.whenReady().then(() => {
 
 app.on("window-all-closed", () => {
   logInfo("app stopping");
-  updater?.stop();
-  void auth?.close();
-  db?.close();
   if (process.platform !== "darwin") {
+    updater?.stop();
+    void auth?.close();
+    db?.close();
     app.quit();
   }
+});
+
+app.on("before-quit", () => {
+  updater?.stop();
 });
 
 app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) {
     createWindow();
   }
+  void updater?.checkIfDue();
 });

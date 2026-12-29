@@ -114,7 +114,7 @@ Use the **Debug artmon** run profile to launch a local debug session. That profi
 
 GitHub Actions builds installable Electron artifacts for macOS on Apple Silicon (`.dmg`, `arm64`) and Windows (NSIS `.exe`, `x64`). Successful `master` and `main` builds are published to [GitHub Releases](https://github.com/nuveon-consulting/artmon/releases/latest). Mac CI builds are signed with the Developer ID Application certificate stored in the repository Actions secrets `MAC_CSC_LINK` and `MAC_CSC_KEY_PASSWORD`. Windows CI builds are unsigned.
 
-GitVersion calculates the build version from git history and release tags. The release pipeline stamps the packaged GitHub Release URL from the repository Actions variables `RELEASE_SERVER_URL` and `RELEASE_REPOSITORY`. A packaged app checks that URL for a newer version, verifies `SHA256SUMS`, and can install the update. Unpackaged `npm start` builds do not check for updates.
+GitVersion calculates the build version from git history and release tags. The release pipeline stamps the packaged GitHub Release URL from the repository Actions variables `RELEASE_SERVER_URL` and `RELEASE_REPOSITORY`. A packaged app checks that URL for a newer version on launch, every 30 minutes while it is running, and when the window is focused. It verifies `SHA256SUMS` and can install the update. Unpackaged `npm start` builds do not check for updates.
 
 Local packaging:
 

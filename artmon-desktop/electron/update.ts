@@ -3,13 +3,14 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { logWarn } from "./log.js";
+import { logInfo, logWarn } from "./log.js";
 import type { UpdateStatus } from "./types.js";
 
 export const CHECKSUMS_FILE = "SHA256SUMS";
 export const UPDATE_FEED_FILE = "update-feed.json";
+export const CHECK_INTERVAL_MS = 30 * 60 * 1000;
+export const FOCUS_CHECK_MIN_INTERVAL_MS = 5 * 60 * 1000;
 
-const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20000;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 const PRODUCT_NAME = "artmon";
@@ -43,6 +44,9 @@ export interface UpdateRuntime {
   pid: number;
   tempDir: string;
   fetchImpl?: UpdateFetch;
+  checkIntervalMs?: number;
+  focusCheckMinIntervalMs?: number;
+  now?: () => number;
   quit: () => void;
 }
 
@@ -323,6 +327,8 @@ export class AppUpdater {
   private timer: NodeJS.Timeout | null = null;
   private listeners = new Set<(status: UpdateStatus) => void>();
   private installing = false;
+  private checkInFlight: Promise<UpdateStatus> | null = null;
+  private lastCheckAt = 0;
 
   constructor(private readonly runtime: UpdateRuntime) {
     this.statusValue = {
@@ -353,10 +359,11 @@ export class AppUpdater {
       this.setStatus({ phase: "current" });
       return;
     }
+    this.stop();
     void this.check();
     this.timer = setInterval(() => {
       void this.check();
-    }, CHECK_INTERVAL_MS);
+    }, this.runtime.checkIntervalMs ?? CHECK_INTERVAL_MS);
     this.timer.unref();
   }
 
@@ -367,6 +374,14 @@ export class AppUpdater {
     }
   }
 
+  async checkIfDue(): Promise<UpdateStatus> {
+    const minInterval = this.runtime.focusCheckMinIntervalMs ?? FOCUS_CHECK_MIN_INTERVAL_MS;
+    if (this.lastCheckAt > 0 && this.now() - this.lastCheckAt < minInterval) {
+      return this.status();
+    }
+    return this.check();
+  }
+
   dismiss(): UpdateStatus {
     if (this.statusValue.phase === "available") {
       this.setStatus({ dismissed: true });
@@ -375,49 +390,13 @@ export class AppUpdater {
   }
 
   async check(): Promise<UpdateStatus> {
-    if (!this.runtime.packaged) {
-      this.setStatus({ phase: "current", error: "" });
-      return this.status();
+    if (this.checkInFlight) {
+      return this.checkInFlight;
     }
-    if (this.statusValue.phase === "downloading" || this.statusValue.phase === "installing") {
-      return this.status();
-    }
-    this.setStatus({ phase: "checking", error: "" });
-    try {
-      const target = await findAvailableUpdate(
-        this.runtime.currentVersion,
-        this.runtime.platform,
-        this.runtime.arch,
-        this.runtime.execPath,
-        this.runtime.fetchImpl ?? defaultUpdateFetch,
-      );
-      this.target = target;
-      if (!target) {
-        this.setStatus({
-          phase: "current",
-          latestVersion: this.runtime.currentVersion,
-          dismissed: false,
-        });
-        return this.status();
-      }
-      this.setStatus({
-        phase: "available",
-        latestVersion: target.version,
-        totalBytes: target.asset.size,
-        downloadedBytes: 0,
-        dismissed: this.statusValue.latestVersion === target.version ? this.statusValue.dismissed : false,
-      });
-      return this.status();
-    } catch (error) {
-      this.target = null;
-      this.setStatus({
-        phase: "idle",
-        error: "",
-        latestVersion: "",
-      });
-      logWarn("update check failed", { errorClass: errorClass(error) });
-      return this.status();
-    }
+    this.checkInFlight = this.runCheck().finally(() => {
+      this.checkInFlight = null;
+    });
+    return this.checkInFlight;
   }
 
   async install(): Promise<UpdateStatus> {
@@ -461,6 +440,76 @@ export class AppUpdater {
     } finally {
       this.installing = false;
     }
+  }
+
+  private async runCheck(): Promise<UpdateStatus> {
+    if (!this.runtime.packaged) {
+      this.setStatus({ phase: "current", error: "" });
+      return this.status();
+    }
+    if (this.statusValue.phase === "downloading" || this.statusValue.phase === "installing") {
+      return this.status();
+    }
+    const previous = this.status();
+    const background =
+      previous.phase === "available" || previous.phase === "current" || previous.phase === "error";
+    if (!background) {
+      this.setStatus({ phase: "checking", error: "" });
+    }
+    this.lastCheckAt = this.now();
+    try {
+      const target = await findAvailableUpdate(
+        this.runtime.currentVersion,
+        this.runtime.platform,
+        this.runtime.arch,
+        this.runtime.execPath,
+        this.runtime.fetchImpl ?? defaultUpdateFetch,
+      );
+      this.target = target;
+      if (!target) {
+        this.setStatus({
+          phase: "current",
+          latestVersion: this.runtime.currentVersion,
+          dismissed: false,
+        });
+        logInfo("update check finished", {
+          currentVersion: this.runtime.currentVersion,
+          latestVersion: this.runtime.currentVersion,
+          updateAvailable: false,
+        });
+        return this.status();
+      }
+      this.setStatus({
+        phase: "available",
+        latestVersion: target.version,
+        totalBytes: target.asset.size,
+        downloadedBytes: 0,
+        dismissed: previous.latestVersion === target.version ? previous.dismissed : false,
+      });
+      logInfo("update check finished", {
+        currentVersion: this.runtime.currentVersion,
+        latestVersion: target.version,
+        updateAvailable: true,
+      });
+      return this.status();
+    } catch (error) {
+      if (background) {
+        this.setStatus(previous);
+      } else {
+        this.target = null;
+        this.setStatus({
+          phase: "idle",
+          error: "",
+          latestVersion: "",
+        });
+      }
+      logWarn("update check failed", { errorClass: errorClass(error) });
+      return this.status();
+    }
+  }
+
+  private now(): number {
+    return this.runtime.now?.() ?? Date.now();
   }
 
   private setStatus(patch: Partial<UpdateStatus>): void {
